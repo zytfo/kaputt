@@ -35,15 +35,51 @@ async function sharePhoto(photo: Blob, stream: MediaStream, signal: AbortSignal)
   }
 }
 
-function failure(e: unknown) {
+type Input = 'Microphone' | 'Camera'
+
+// A combined permission failure doesn't tell us which device was blocked.
+// Keep completed tracks in the call stream so cancellation releases them
+// even while the next permission prompt is open.
+async function requestInput(input: Input, media: MediaStream, signal: AbortSignal) {
+  const stream = await navigator.mediaDevices.getUserMedia(
+    input === 'Microphone' ? { audio: true } : { video: { facingMode: { ideal: 'environment' } } },
+  )
+  if (signal.aborted) {
+    stream.getTracks().forEach((track) => track.stop())
+    signal.throwIfAborted()
+  }
+  stream.getTracks().forEach((track) => media.addTrack(track))
+  const tracks = input === 'Microphone' ? stream.getAudioTracks() : stream.getVideoTracks()
+  if (!tracks.some((track) => track.readyState === 'live' && track.enabled))
+    throw new DOMException('Missing device', 'NotFoundError')
+}
+
+function failure(e: unknown, input?: Input) {
+  if (input) {
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia)
+      return 'Open Kaputt in a browser over HTTPS to use the microphone.'
+    const name = e instanceof Error ? e.name : ''
+    const alternative =
+      input === 'Camera'
+        ? 'You can also choose a saved photo first.'
+        : 'You can still send a photo.'
+    if (name === 'NotAllowedError' || name === 'SecurityError') {
+      const help =
+        /Android/i.test(navigator.userAgent) && /Firefox/i.test(navigator.userAgent)
+          ? 'Check site permissions in Firefox and Android Settings → Apps → Firefox → Permissions.'
+          : 'Check site permissions and your browser’s device permissions.'
+      return `${input} blocked. ${help} ${alternative}`
+    }
+    if (name === 'NotFoundError') return `${input} unavailable. ${alternative}`
+    return `Couldn’t start the ${input.toLowerCase()}. Close other apps using it and try again.`
+  }
+
   if (e instanceof ApiError) {
     if (e.status === 409) return 'You already have a call open. End it before trying again.'
     if (e.code === 'voice_busy') return 'All agents are busy. Try again in a minute.'
     if (e.status === 503) return 'The agent is unavailable. You can still send a photo.'
   }
-  if (e instanceof DOMException && e.name === 'NotAllowedError')
-    return 'Allow microphone and any requested camera access to talk.'
-  return 'Couldn’t connect. Check your connection and media permissions.'
+  return 'Couldn’t connect to the agent. Check your connection and try again.'
 }
 
 export default function VoiceCall({
@@ -95,21 +131,22 @@ export default function VoiceCall({
     const controller = new AbortController()
     active.current = controller
     const { signal } = controller
-    setPhase('Connecting…')
+    setPhase('Starting microphone…')
     setError('')
     setCaption('')
     setBlocked(false)
     const room = new Room()
     const speaker = audio.current!
     const camera = video.current!
-    let media: MediaStream | undefined
+    const media = new MediaStream()
+    let input: Input | undefined = 'Microphone'
     let timer: number | undefined
     let timeout: number | undefined
     signal.addEventListener('abort', () => {
       active.current = null
       clearTimeout(timer)
       clearTimeout(timeout)
-      media?.getTracks().forEach((track) => track.stop())
+      media.getTracks().forEach((track) => track.stop())
       speaker.srcObject = camera.srcObject = null
       void room.disconnect()
     })
@@ -123,16 +160,23 @@ export default function VoiceCall({
       api<ReportSummary[]>('/api/reports?citizen_id=' + citizen_id, { signal, cache: 'no-store' })
     try {
       void room.startAudio().catch(() => {})
-      media = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-        video: photo ? false : { facingMode: { ideal: 'environment' } },
-      })
-      if (signal.aborted) {
-        media.getTracks().forEach((track) => track.stop())
-        return
+      await requestInput(input, media, signal)
+      signal.throwIfAborted()
+      if (!photo) {
+        input = 'Camera'
+        setPhase('Starting camera…')
+        await requestInput(input, media, signal)
+        signal.throwIfAborted()
       }
+      input = undefined
+      setPhase('Connecting…')
       if (photo) await sharePhoto(photo, media, signal)
       signal.throwIfAborted()
+      // The OS can revoke the mic while the camera prompt is open.
+      if (media.getAudioTracks()[0]?.readyState !== 'live') {
+        input = 'Microphone'
+        throw new DOMException('Microphone stopped', 'NotFoundError')
+      }
       camera.srcObject = new MediaStream(media.getVideoTracks())
       for (const track of media.getTracks()) track.addEventListener('ended', lost, { signal })
 
@@ -191,7 +235,7 @@ export default function VoiceCall({
       if (signal.aborted) return
       controller.abort()
       setPhase('')
-      setError(failure(e))
+      setError(failure(e, input))
     }
   }
   const ended = phase === 'Call ended'

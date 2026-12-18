@@ -1,22 +1,30 @@
 // Vite dev server only. Use browser media devices with fake input, and stub
 // the room transport so there are no contacts with LiveKit or live departments.
-const { chromium } = require('playwright')
+const { chromium, firefox } = require('playwright')
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const base = process.env.KAPUTT_URL || 'http://127.0.0.1:5173'
 assert.match(base, /^http:\/\/(127\.0\.0\.1|localhost):\d+$/)
 
 async function run() {
-  const b = await chromium.launch({
-    channel: process.env.CHANNEL,
-    args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
-  })
+  const useFirefox = process.env.CHANNEL === 'firefox'
+  const b = useFirefox
+    ? await firefox.launch({
+        firefoxUserPrefs: {
+          'media.navigator.streams.fake': true,
+          'media.navigator.permission.disabled': true,
+        },
+      })
+    : await chromium.launch({
+        channel: process.env.CHANNEL,
+        args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+      })
   try {
     const p = await b.newPage({
       viewport: { width: 390, height: 844 },
-      isMobile: true,
+      isMobile: !useFirefox,
       hasTouch: true,
-      permissions: ['geolocation', 'microphone', 'camera'],
+      permissions: useFirefox ? ['geolocation'] : ['geolocation', 'microphone', 'camera'],
       geolocation: { latitude: 48.21, longitude: 16.4, accuracy: 3 },
     })
     p.setDefaultTimeout(10000)
@@ -97,6 +105,40 @@ async function run() {
     if (process.env.SHOTS) await p.screenshot({ path: process.env.SHOTS + '/voice-entry.png' })
     await click('Talk to agent')
     assert.equal(sessions.length, 0)
+    await p.evaluate(() => {
+      const devices = navigator.mediaDevices
+      const getMedia = devices.getUserMedia.bind(devices)
+      window.requests = []
+      window.rejectDevice = 'microphone'
+      devices.getUserMedia = async (constraints) => {
+        if (constraints.audio && constraints.video) throw Error('Combined request')
+        const device = constraints.audio ? 'microphone' : 'camera'
+        window.requests.push(device)
+        if (device === window.rejectDevice) throw new DOMException('Blocked', 'NotAllowedError')
+        if (window.rejectDevice === 'missing') return new MediaStream()
+        const stream = await getMedia(constraints)
+        if (constraints.audio) window.mic = stream.getAudioTracks()[0]
+        return stream
+      }
+    })
+    await click('Start call')
+    await p.getByText(/Microphone blocked/).waitFor()
+    assert.deepEqual(await p.evaluate(() => window.requests), ['microphone'])
+    await p.evaluate(() => {
+      window.rejectDevice = 'missing'
+    })
+    await click('Start call')
+    await p.getByText(/Microphone unavailable/).waitFor()
+    await p.evaluate(() => {
+      window.rejectDevice = 'camera'
+    })
+    await click('Start call')
+    await p.getByText(/Camera blocked/).waitFor()
+    assert.equal(await p.evaluate(() => window.mic.readyState), 'ended')
+    assert.equal(sessions.length, 0)
+    await p.evaluate(() => {
+      window.rejectDevice = ''
+    })
     // An OS prompt can resolve after the resident has already backed out.
     await p.evaluate(() => {
       const devices = navigator.mediaDevices
@@ -132,6 +174,16 @@ async function run() {
       await p.evaluate(() => window.tracks.every(([t]) => t.readyState === 'ended')),
       true,
     )
+    await p.evaluate(() => {
+      window.requests = []
+      window.rejectDevice = 'camera'
+      const capture = HTMLCanvasElement.prototype.captureStream
+      HTMLCanvasElement.prototype.captureStream = function (...args) {
+        const stream = capture.apply(this, args)
+        window.photoTrack = stream.getVideoTracks()[0]
+        return stream
+      }
+    })
     await p.locator('input[type=file]').last().setInputFiles(path.join(__dirname, '../field/0.jpg'))
     await p.getByRole('button', { name: 'Retake' }).waitFor()
     await click('Talk to agent')
@@ -141,10 +193,11 @@ async function run() {
     await click('Use location')
     await click('Start call')
     await p.getByText(/What is broken/).waitFor()
+    assert.deepEqual(await p.evaluate(() => window.requests), ['microphone'])
     assert.deepEqual(sessions[2], { citizen_id, lat: 48.23, lng: 16.35 })
     await p.waitForFunction(() => document.querySelector('video')?.videoWidth > 0)
     assert.equal(
-      await p.evaluate(() => window.tracks.at(-1)[0] instanceof CanvasCaptureMediaStreamTrack),
+      await p.evaluate(() => window.tracks.some(([track]) => track === window.photoTrack)),
       true,
     )
     filed = true
@@ -156,7 +209,7 @@ async function run() {
     )
     assert.deepEqual(errors, [])
     console.log(
-      'Voice passed: consent, busy, retry, live camera, captions, hangup, photo track, pin, album',
+      'Voice passed: microphone and camera permissions, consent, busy, retry, live camera, captions, hangup, photo track, pin, album',
     )
   } finally {
     await b.close()
