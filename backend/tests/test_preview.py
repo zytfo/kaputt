@@ -93,3 +93,23 @@ def test_citizen_table_has_a_hard_cap(monkeypatch):
     for _ in range(200):
         preview._throttle(str(u.uuid4()))
     assert len(preview._recent) <= 50
+
+
+def test_rejected_requests_do_not_grow_the_table(monkeypatch):
+    import collections
+    import uuid as u
+
+    import pytest as pt
+
+    from app.errors import ApiError
+    from app.routes import preview
+
+    monkeypatch.setattr(preview, "MAX_TRACKED", 50)
+    monkeypatch.setattr(preview, "GLOBAL_LIMIT", 1)
+    monkeypatch.setattr(preview, "_global", collections.deque())
+    monkeypatch.setattr(preview, "_recent", collections.OrderedDict())
+    preview._throttle(str(u.uuid4()))
+    for _ in range(200):  # the global budget is spent: every new id is rejected
+        with pt.raises(ApiError):
+            preview._throttle(str(u.uuid4()))
+    assert len(preview._recent) == 1

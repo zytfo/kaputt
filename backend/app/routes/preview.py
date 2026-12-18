@@ -39,13 +39,16 @@ def _throttle(citizen_id: str) -> None:
     now = time.monotonic()
     while _global and _global[0] <= now - WINDOW_S:
         _global.popleft()
-    q = _recent.setdefault(citizen_id, deque())
-    _recent.move_to_end(citizen_id)
+    if len(_global) >= GLOBAL_LIMIT:
+        raise ApiError(429, "too_many_previews", "too many previews; wait a minute")
+    q = _recent.get(citizen_id, deque())
     while q and q[0] <= now - WINDOW_S:
         q.popleft()
-    if len(q) >= LIMIT or len(_global) >= GLOBAL_LIMIT:
+    if len(q) >= LIMIT:
         raise ApiError(429, "too_many_previews", "too many previews; wait a minute")
-    q.append(now)
+    q.append(now)  # only accepted requests are remembered
+    _recent[citizen_id] = q
+    _recent.move_to_end(citizen_id)
     _global.append(now)
     while len(_recent) > MAX_TRACKED:
         _recent.popitem(last=False)
