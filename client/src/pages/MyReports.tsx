@@ -1,31 +1,207 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { api, type ReportSummary } from '../api/client'
+import { useParams, useLocation, useNavigate } from 'react-router-dom'
+import { api, type ReportSummary, type ReportDetail } from '../api/client'
 import { getCitizenId } from '../citizen'
-
-// Screen 2 (SPEC §10): cards with status and timeline.
-export default function MyReports() {
-  const [reports, setReports] = useState<ReportSummary[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    api<ReportSummary[]>(`/api/reports?citizen_id=${getCitizenId()}`)
-      .then(setReports)
-      .catch((e: Error) => setError(e.message))
-  }, [])
-
-  if (error) return <p>Error: {error}</p>
-  if (!reports) return <p>Loading…</p>
+import { Deck, Icon, Photo, Sheet, Tile, Tool } from '../../field/UI'
+import { nameOf, place, team, states, time, useRefresh, usePageSize } from '../../field/helpers'
+function Card({ r }: { r: ReportSummary }) {
+  const [label, icon] = states[r.status]
   return (
-    <main>
-      <h1>My reports</h1>
-      <ul>
-        {reports.map((r) => (
-          <li key={r.id}>
-            #{r.id} {r.title ?? r.category} · {r.status} · <Link to={`/reports/${r.id}/confirm`}>confirm fix</Link>
-          </li>
-        ))}
-      </ul>
-    </main>
+    <>
+      <Photo src={r.photo_before_url} />
+      <div className="shade" />
+      <div className="middle">
+        <div className={'badge ' + r.status}>
+          <Icon id={icon} />
+        </div>
+      </div>
+      <div className="caption">
+        <h1>{nameOf(r)}</h1>
+        <p>
+          {place(r)} · {team(r.department)}
+        </p>
+        <small>
+          {label} · {time(r.created_at)}
+        </small>
+      </div>
+    </>
+  )
+}
+export default function MyReports() {
+  const { id } = useParams(),
+    go = useNavigate(),
+    loc = useLocation()
+  const { value: list, error } = useRefresh(
+    () => api<ReportSummary[]>('/api/reports?citizen_id=' + getCitizenId()),
+    'album',
+  )
+  const [info, show] = useState(false)
+  const [dismissed, dismiss] = useState('')
+  const notice = dismissed === loc.key ? null : loc.state
+  const size = usePageSize()
+  const index = list?.findIndex((r) => r.id === Number(id)) ?? -1
+  const { value: detail, error: detailError } = useRefresh(
+    () => api<ReportDetail>('/api/reports/' + id),
+    id || '',
+    index >= 0,
+  )
+  const r = detail?.id === Number(id) ? detail : list?.[index]
+  const [page, set] = useState(loc.state?.page || 0)
+  useEffect(() => {
+    const t = setTimeout(() => dismiss(loc.key), 3200)
+    return () => clearTimeout(t)
+  }, [loc.key])
+  const camera = () => go('/')
+  const album = () => go('/reports', { state: { page: Math.max(0, Math.floor(index / size)) } })
+  const open = (job: ReportSummary) => go('/reports/' + job.id, { replace: !!id })
+  if (!list || list.length === 0 || (id && !r))
+    return (
+      <Deck moves={{ up: ['Camera', camera] }}>
+        <div className="middle">
+          <Icon id="grid" />
+          <h2>{error || (!list ? 'Loading…' : id ? 'Report unavailable' : 'No reports yet')}</h2>
+          <button className="primary" onClick={id ? album : camera}>
+            {id ? 'My reports' : 'Take a photo'}
+          </button>
+        </div>
+      </Deck>
+    )
+  if (!id) {
+    const count = Math.ceil(list.length / size),
+      p = Math.min(count - 1, page),
+      next = () => set(p + 1),
+      prev = () => set(p - 1)
+    const grid = (n: number) => (
+      <div className="album">
+        <div className="tiles">
+          {list.slice(n * size, n * size + size).map((j) => (
+            <Tile key={j.id} job={j} open={() => open(j)} />
+          ))}
+        </div>
+      </div>
+    )
+    const waiting = list.filter((j) => j.status === 'resolved')
+    return (
+      <Deck
+        key={p}
+        moves={{
+          up: ['Camera', camera],
+          left: p < count - 1 ? ['Next', next, grid(p + 1)] : undefined,
+          right: p > 0 ? ['Previous', prev, grid(p - 1)] : undefined,
+        }}
+      >
+        {grid(p)}
+        <footer>
+          {waiting.length ? (
+            <button onClick={() => go('/reports/' + waiting[0].id + '/confirm')}>
+              Review · {waiting.length}
+            </button>
+          ) : (
+            <span />
+          )}
+          {count > 1 && (
+            <div className="pager center">
+              <button disabled={!p} aria-label="Previous page" onClick={prev}>
+                <Icon id="left" />
+              </button>
+              {Array.from({ length: count }, (_, i) => (
+                <i key={i} className={p === i ? 'active' : ''} />
+              ))}
+              <button aria-label="Next page" disabled={p >= count - 1} onClick={next}>
+                <Icon id="right" />
+              </button>
+            </div>
+          )}
+          <Tool icon="camera" label="Camera" action={camera} />
+        </footer>
+        {error && <div className="toast">{error}</div>}
+      </Deck>
+    )
+  }
+  if (!r) return null
+  const next = list[index + 1],
+    prev = list[index - 1],
+    review = () => go('/reports/' + id + '/confirm')
+  const [label, icon] = states[r.status]
+  const compare =
+    r.status === 'resolved' || (r.status === 'verified' && detail?.id === r.id && detail.photo_after_url)
+  return (
+    <>
+      <Deck
+        key={id}
+        moves={{
+          up: ['Reports', album],
+          down: ['Camera', camera],
+          left: next ? ['Next', () => open(next), <Card key={next.id} r={next} />] : undefined,
+          right: prev ? ['Previous', () => open(prev), <Card key={prev.id} r={prev} />] : undefined,
+        }}
+      >
+        <Photo
+          src={
+            r.status === 'verified' && detail?.id === r.id && detail.photo_after_url
+              ? detail.photo_after_url
+              : r.photo_before_url
+          }
+        />
+        <div className="shade" />
+        <header>
+          <Tool style="center" icon="camera" label="Camera" action={camera} />
+        </header>
+        <div className="middle">
+          <button
+            className={'badge ' + r.status}
+            aria-label={compare ? 'Compare photos' : label}
+            onClick={compare ? review : () => show(true)}
+          >
+            <Icon id={icon} />
+          </button>
+          {r.status === 'resolved' && (
+            <button className="pill" onClick={review}>
+              Review fix
+            </button>
+          )}
+        </div>
+        <div className="caption">
+          <h1>{nameOf(r)}</h1>
+          <button className="meta" onClick={() => show(true)}>
+            {place(r)} · {team(r.department)}
+          </button>
+          <small>{time(r.created_at)}</small>
+        </div>
+        <footer>
+          {prev ? <Tool icon="left" label="Previous report" action={() => open(prev)} /> : <span />}
+          <Tool style="center" icon="grid" label="My reports" action={album} />
+          {next && <Tool icon="right" label="Next report" action={() => open(next)} />}
+        </footer>
+        {loc.state?.emergency ? (
+          <div className="toast alert">
+            {loc.state.emergency.message}{' '}
+            <a href={'tel:' + loc.state.emergency.phone}>{loc.state.emergency.phone}</a>
+            <p>{loc.state.message}</p>
+          </div>
+        ) : (
+          (notice?.message || detailError || error) && (
+            <div className="toast" role="status">
+              {detailError || error || notice?.message}
+            </div>
+          )
+        )}
+      </Deck>
+      {info && (
+        <Sheet close={() => show(false)}>
+          <h2>{label}</h2>
+          <p>
+            {r.address} · {team(r.department)}
+          </p>
+          {detail?.rejection_reason && <p>{detail.rejection_reason}</p>}
+          {detail?.events.map((e) => (
+            <div key={e.id}>
+              <small>{time(e.created_at)}</small>
+              <p>{e.message}</p>
+            </div>
+          ))}
+        </Sheet>
+      )}
+    </>
   )
 }

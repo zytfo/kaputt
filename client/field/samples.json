@@ -1,0 +1,110 @@
+[
+  {
+    "photo": 0,
+    "candidates": [
+      "Overflowing bin",
+      "Loose litter",
+      "Damaged bin"
+    ],
+    "place": "Stadtpark",
+    "lat": 48.204,
+    "lng": 16.38,
+    "category": "waste"
+  },
+  {
+    "photo": 1,
+    "candidates": [
+      "Broken bench",
+      "Missing seat slats",
+      "Damaged paint"
+    ],
+    "place": "Volksgarten",
+    "lat": 48.208,
+    "lng": 16.36,
+    "category": "park"
+  },
+  {
+    "photo": 2,
+    "candidates": [
+      "Pothole",
+      "Cracked pavement",
+      "Uneven road"
+    ],
+    "place": "Schottenring",
+    "lat": 48.216,
+    "lng": 16.37,
+    "category": "road"
+  },
+  {
+    "photo": 3,
+    "candidates": [
+      "Streetlight out",
+      "Damaged lamp",
+      "Flickering light"
+    ],
+    "place": "Am Hof",
+    "lat": 48.211,
+    "lng": 16.368,
+    "category": "lighting"
+  },
+  {
+    "photo": 4,
+    "candidates": [
+      "Dumped cardboard",
+      "Blocked sidewalk",
+      "Missed collection"
+    ],
+    "place": "Spittelberg",
+    "lat": 48.202,
+    "lng": 16.355,
+    "category": "waste"
+  },
+  {
+    "photo": 5,
+    "candidates": [
+      "Bent bollard",
+      "Loose bollard",
+      "Obstructed walkway"
+    ],
+    "place": "Karlsplatz",
+    "lat": 48.2,
+    "lng": 16.37,
+    "category": "road"
+  },
+  {
+    "photo": 6,
+    "candidates": [
+      "Abandoned bike",
+      "Missing wheel",
+      "Broken lock"
+    ],
+    "place": "Burggasse",
+    "lat": 48.204,
+    "lng": 16.344,
+    "category": "other"
+  },
+  {
+    "photo": 7,
+    "candidates": [
+      "Fallen branch",
+      "Blocked footpath",
+      "Damaged tree"
+    ],
+    "place": "Prater",
+    "lat": 48.217,
+    "lng": 16.397,
+    "category": "park"
+  },
+  {
+    "photo": 8,
+    "candidates": [
+      "Graffiti",
+      "Damaged wall",
+      "Paint stains"
+    ],
+    "place": "Josefstadt",
+    "lat": 48.192,
+    "lng": 16.355,
+    "category": "road"
+  }
+]

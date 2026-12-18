@@ -1,18 +1,16 @@
-import { BrowserRouter, Link, Route, Routes } from 'react-router-dom'
-import ConfirmFix from './pages/ConfirmFix'
-import MyReports from './pages/MyReports'
+import { BrowserRouter, Route, Routes, Navigate } from 'react-router-dom'
 import Report from './pages/Report'
-
+import MyReports from './pages/MyReports'
+import ConfirmFix from './pages/ConfirmFix'
 export default function App() {
   return (
     <BrowserRouter>
-      <nav>
-        <Link to="/">Report</Link> · <Link to="/reports">My reports</Link>
-      </nav>
       <Routes>
         <Route path="/" element={<Report />} />
         <Route path="/reports" element={<MyReports />} />
+        <Route path="/reports/:id" element={<MyReports />} />
         <Route path="/reports/:id/confirm" element={<ConfirmFix />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>
   )

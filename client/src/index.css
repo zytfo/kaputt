@@ -1,8 +1,30 @@
-:root {
-  font-family: system-ui, sans-serif;
-  line-height: 1.5;
+@import '../../client/field/style.css';
+.coords {
+  display: flex;
+  gap: 6px;
 }
-body {
-  margin: 0;
-  padding: 1rem;
+form {
+  display: grid;
+  gap: 12px;
+}
+.caption button:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.movingPhoto {
+  transition: transform 0.19s ease-out;
+}
+.draft .face {
+  background: transparent;
+}
+.floating .movingPhoto {
+  transform: var(--shift) rotate(var(--turn));
+}
+.moving .sides,
+.moving.floating header,
+.moving.floating footer {
+  visibility: hidden;
+}
+.meta svg {
+  width: 16px;
 }
