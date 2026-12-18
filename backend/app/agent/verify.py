@@ -15,7 +15,15 @@ from .pipeline import resident_text
 REVIEW_TTL = timedelta(days=2)  # after this an unreviewed worker proof no longer blocks /verify
 
 
-async def _review_overdue(report) -> bool:
+async def _review_overdue(report, conn=None) -> bool:
+    """True when the worker's latest proof waited REVIEW_TTL without a review.
+
+    With conn, reads the proofs again (inside the write transaction, under the report lock)."""
+    if conn is not None:
+        p = await (await conn.execute(
+            "select review, created_at from proofs where report_id = %s order by id desc limit 1",
+            (report.id,))).fetchone()
+        return bool(p) and p["review"] == "pending" and p["created_at"] <= await clock.now() - REVIEW_TTL
     pending = [p for p in report.proofs if p.review == "pending"]
     return bool(pending) and pending[-1].created_at <= await clock.now() - REVIEW_TTL
 
@@ -54,6 +62,18 @@ async def verify_fix(report_id: int, citizen_id: str, photo: bytes, note: str | 
 
     async with db.pool.connection() as conn:
         async with conn.transaction():
+            locked = await (await conn.execute(
+                "select assignee_worker_id from reports where id = %s for update", (report_id,))).fetchone()
+            worker_job = locked["assignee_worker_id"] is not None
+            if worker_job and not await _review_overdue(report, conn):  # re-check: a proof may have landed
+                raise ApiError(409, "use_review", "a worker holds this job; review the worker's photo instead")
+            if worker_job:  # settle the worker's pending proof with this result
+                await conn.execute(
+                    """update proofs set review = %s, review_note = %s
+                       where report_id = %s and review = 'pending'""",
+                    ("confirmed" if judgement.fixed else "returned",
+                     None if judgement.fixed else f"A resident's photo shows it is not fixed: {judgement.reason}",
+                     report_id))
             if judgement.fixed:
                 await status.change(conn, report_id, "verified", "agent")
                 ext = {"image/png": "png", "image/webp": "webp"}.get(detect_image_type(photo) or "", "jpg")
@@ -69,6 +89,9 @@ async def verify_fix(report_id: int, citizen_id: str, photo: bytes, note: str | 
                     await status.change(conn, report_id, "in_progress", "agent")
                 elif current["status"] != "in_progress":
                     raise status.InvalidTransition(current["status"], "in_progress")
+                if worker_job:  # back to the same worker, with a fresh window
+                    await conn.execute("update reports set claimed_at = %s, due_at = null where id = %s",
+                                       (await clock.now(), report_id))
                 await events.write(conn, report_id, "verify_failed", "agent",
                                    f"Resident reports the issue persists: {judgement.reason}")
         return VerifyResult(fixed=judgement.fixed, reason=judgement.reason,

@@ -206,3 +206,51 @@ async def test_unreviewed_proof_reopens_the_verify_fallback(client, admin_header
     r = await client.post(f"/api/reports/{rid}/verify", data={"citizen_id": str(uuid.uuid4()), "note": "fixed"},
                           files={"photo": ("a.jpg", JPEG, "image/jpeg")})
     assert r.status_code == 200 and r.json()["report"]["status"] == "verified"
+
+
+# Security review: the overdue fallback settles the pending proof, both ways
+async def _overdue_job(client, admin_headers):
+    rid = await new_report("broken bin")
+    me = W()
+    await claim(client, rid, me)
+    await proof(client, rid, me)
+    await client.post("/api/admin/clock/advance", json={"days": 3}, headers=admin_headers)
+    return rid, me
+
+
+async def test_overdue_fallback_confirm_settles_the_proof(client, admin_headers):
+    rid, _ = await _overdue_job(client, admin_headers)
+    r = await client.post(f"/api/reports/{rid}/verify", data={"citizen_id": str(uuid.uuid4()), "note": "fixed"},
+                          files={"photo": ("a.jpg", JPEG, "image/jpeg")})
+    assert r.json()["report"]["proofs"][-1]["review"] == "confirmed"
+
+
+async def test_overdue_fallback_not_fixed_returns_the_job_to_the_worker(client, admin_headers):
+    rid, me = await _overdue_job(client, admin_headers)
+    r = await client.post(f"/api/reports/{rid}/verify", data={"citizen_id": str(uuid.uuid4()), "note": "still broken"},
+                          files={"photo": ("a.jpg", JPEG, "image/jpeg")})
+    assert r.json()["report"]["status"] == "in_progress"
+    job = next(j for j in (await client.get("/api/worker/reports", headers=me)).json() if j["id"] == rid)
+    assert job["assignment"] == "mine" and job["review"]["state"] == "returned"
+    # a fresh window: the claim is not released right away
+    await client.post("/api/admin/clock/advance", json={"days": 1}, headers=admin_headers)
+    assert (await client.get(f"/api/reports/{rid}")).json()["assignee"] == "worker"
+
+
+async def test_fallback_rechecks_under_lock(client, admin_headers, monkeypatch):
+    """A worker proof that lands while the model is judging still blocks the fallback."""
+    from app.agent import verify
+
+    rid = await new_report("broken bin")
+    me = W()
+    await claim(client, rid, me)
+    real = verify._review_overdue
+
+    async def stale(report, conn=None):  # the pre-check saw an overdue proof
+        return True if conn is None else await real(report, conn)
+
+    monkeypatch.setattr(verify, "_review_overdue", stale)
+    await proof(client, rid, me)  # fresh proof, not overdue
+    r = await client.post(f"/api/reports/{rid}/verify", data={"citizen_id": str(uuid.uuid4()), "note": "fixed"},
+                          files={"photo": ("a.jpg", JPEG, "image/jpeg")})
+    assert r.status_code == 409 and r.json()["code"] == "use_review"
