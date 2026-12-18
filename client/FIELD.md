@@ -12,7 +12,7 @@ This is the product direction. The complete handoff works across devices on the 
 | `/reports` and `/reports/:id` | Personal album, fullscreen report, current status, event history and blockchain verification. |
 | `/city` | Public Vienna repair times from the registry. No sign-in or wallet required. |
 | `/reports/:id/confirm` | Compare worker proof and confirm or return it. For department resolutions, upload a citizen photo for AI verification. Completed photo pairs can be compared. |
-| `/worker` | Live queue grouped by state. Tap a job to claim, photograph a repair or compare pending proof. |
+| `/worker` | Open, My jobs and Done. Tap a job to claim it, photograph a repair or compare the result. |
 | `/worker/reports` | Read-only browsing of public reports, status filters, directions and comparisons when both photos exist. |
 | `/?demo=1` and `/worker?demo=1` | Staged suggestions, job claims, proof, reporter approval, returns and retries. Both roles share local data in the same browser profile and origin. |
 
@@ -67,9 +67,9 @@ Use the existing status names. The key distinction is between a worker submittin
 | Reporter confirms | `verified` | Done. The completed job leaves the active queue and the pair is available in report history. |
 | Department declines | `rejected` | The reporter sees a reason. Skipping and requesting a retry never reject a report. |
 
-For a worker submission, AI can flag mismatches or unclear images. Any subscribed reporter can review the latest pending proof, including after a merge. The first decision wins. The backend releases claims without proof after two days and allows citizen verification after two days of unanswered review. Keep the existing citizen-upload and AI verification path for cases without worker proof.
+For a worker submission, AI can return mismatched or unclear images to the worker before reporter review. Any subscribed reporter can review the latest pending proof, including after a merge. The first decision wins. The backend releases claims without proof after two days and allows citizen verification after two days of unanswered review. Keep the existing citizen-upload and AI verification path for cases without worker proof.
 
-Longer term, let people browse their completed improvements and credit both the reporter and worker once per verified outcome. Volunteer work needs explicit eligibility, appropriate location visibility and a return path to the responsible organization. Keep hazardous and restricted repairs with qualified staff.
+Longer term, credit both the reporter and worker once per verified outcome. Volunteer work needs explicit eligibility, appropriate location visibility and a return path to the responsible organization. Keep hazardous and restricted repairs with qualified staff.
 
 In a read-only comparison, drag anywhere on the photo or scroll horizontally to move the divider. Swipe up to go back. When reviewing or sending proof, drag the handle to compare and swipe elsewhere to make a decision.
 
@@ -101,13 +101,19 @@ Without preview support, the app checks images locally against the 27 pairs in t
 
 ## Worker integration
 
+**Open** starts in department priority order. Tap **Near me** to sort available jobs by straight-line distance. The worker location stays in memory on this screen and goes to neither storage nor the API. Tap **Nearest first** to clear it. If access fails, the original queue remains usable. Swipe between pages of six jobs on phones or eight on larger screens.
+
+**My jobs** puts returns first, followed by active repairs and proofs in review. **Done** shows personal contributions, newest confirmations first. A confirmation while the queue is open lets the worker jump to the finished repair. On the job itself, the original photo gives way to the result. **Compare** keeps the slider available.
+
+The live API removes completed jobs from the queue. For assigned jobs seen here, keep a local proof receipt (report ID, proof ID, proof time and department) under the worker ID. Check it against the latest proof from `GET /api/reports/{id}` when the job leaves the queue. Only a matching confirmed proof on a verified report counts. History is limited to this browser and origin. Clearing site data removes it, and older completions without receipts cannot be reconstructed.
+
 The work queue refreshes every 2.5 seconds while visible and pauses during photo capture and proof submission. Use a separate device-local UUID v4 in `X-Worker-Id`. This is a hackathon identity, so use the same origin and browser profile to continue a claim. Keep the existing citizen verification flow for cases without worker proof.
 
 | Operation | Intended behavior |
 |---|---|
 | `GET /api/worker/reports` | Return only available or assigned work for the authorized worker. Exclude reporter identity and contact details. Support department filtering and include current proof and review state. |
 | `POST /api/worker/reports/{id}/claim` | Claim a routed job atomically. Return the updated job or 409 if another worker took it. |
-| `POST /api/worker/reports/{id}/proof` | Accept a multipart photo and attempt UUID from the assignee. Save a distinct proof, return `photo_after_url` and `proof.id`, move to `resolved` and notify the reporter. Make retries safe. |
+| `POST /api/worker/reports/{id}/proof` | Accept a multipart photo and attempt UUID from the assignee. Save a distinct proof. When the model rejects the photo, keep the same worker in `in_progress` and show the reason with **Retake photo**. Otherwise return `photo_after_url` and `proof.id`, move to `resolved` and notify the reporter. Make retries safe. |
 | `POST /api/reports/{id}/review` | Accept `citizen_id`, `proof_id`, decision `confirm` or `reopen`, and an optional note. Check review rights and the current pending attempt. Reject stale decisions with 409. Preserve earlier evidence and expose the return note to the assignee. |
 
 ## Checks
@@ -125,8 +131,9 @@ KAPUTT_URL=http://localhost:5173 node tests/voice.cjs
 KAPUTT_URL=http://localhost:5173 node tests/camera.cjs
 KAPUTT_URL=http://localhost:5173 node tests/chain.cjs
 KAPUTT_URL=http://localhost:5173 node tests/compare.cjs
+KAPUTT_URL=http://localhost:5173 node tests/worker-queue.cjs
 ```
 
-The chain check intercepts registry and stream traffic and also runs with `CHANNEL=firefox`. The first test uses a fresh browser context and fails on unexpected API calls. The second requires a backend with reports and permits only public reads. The third intercepts API calls and tests preview, location recovery, manual pins and explicit submission. The voice check uses the Vite dev server, simulated media, an intercepted session API and simulated LiveKit transport. Run it with `CHANNEL=firefox` after installing Playwright Firefox to cover both permission failures in Firefox. Set `CHANNEL=chrome` for installed Chrome and `SHOTS` for an optional screenshot directory.
+The worker queue check covers distance sorting, permission denial, paging and reporter confirmation using the device demo and an intercepted queue. The chain check intercepts registry and stream traffic and also runs with `CHANNEL=firefox`. The first test uses a fresh browser context and fails on unexpected API calls. The second requires a backend with reports and permits only public reads. The third intercepts API calls and tests preview, location recovery, manual pins and explicit submission. The voice check uses the Vite dev server, simulated media, an intercepted session API and simulated LiveKit transport. Run it with `CHANNEL=firefox` after installing Playwright Firefox to cover both permission failures in Firefox. Set `CHANNEL=chrome` for installed Chrome and `SHOTS` for an optional screenshot directory.
 
 Run `KAPUTT_ISOLATED_URL=http://127.0.0.1:8000 node tests/jobs.cjs` only against a disposable local FastAPI database with fake providers serving the built client. It writes reports, races two workers for a claim, retries a lost reply and tests returns, resubmission, stale decisions and confirmation across independent browser profiles. Never point it at a shared proxy.

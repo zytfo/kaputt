@@ -6,14 +6,18 @@ export type WorkerJob = Schemas['WorkerJob']
 type ReviewRequest = operations['reviewProof']['requestBody']['content']['application/json']
 
 // Keep this independent of the reporter UUID. A job belongs to this browser profile.
-function workerHeaders() {
+export function workerId() {
   const key = 'kaputt.worker_id'
   let id = localStorage.getItem(key)
   if (!id) {
     id = crypto.randomUUID()
     localStorage.setItem(key, id)
   }
-  return { 'X-Worker-Id': id }
+  return id
+}
+
+function workerHeaders() {
+  return { 'X-Worker-Id': workerId() }
 }
 
 const root = '/api/worker/reports'

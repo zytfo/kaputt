@@ -28,36 +28,232 @@ form {
 .meta svg {
   width: 16px;
 }
-.queue {
-  padding: var(--top) 0 var(--bottom);
-  max-width: 1220px;
-  margin: auto;
+.workQueue {
+  --head: 104px;
 }
-.toolbar {
+.workQueue .face {
+  text-shadow: none;
+}
+.workHead {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-rows: 48px 52px;
+  padding-inline: max(16px, var(--pad));
+}
+.workHead h2 {
+  font-size: clamp(24px, 6vw, 30px);
+}
+.workHead .pill {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #d3d5da;
+  font-size: 14px;
+  gap: 4px;
+}
+.workHead nav {
+  grid-column: 1/-1;
   display: flex;
   justify-content: space-between;
+  width: min(100%, 440px);
+  margin: auto;
+}
+.workHead nav button {
+  position: relative;
+  padding: 0 4px;
+  height: 48px;
+  min-width: 62px;
+  letter-spacing: -0.02em;
+  color: #aaadb5;
+  gap: 6px;
+}
+.workHead nav small {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  opacity: 0.9;
+}
+.workHead nav [aria-pressed='true'] {
+  color: white;
+}
+.workHead nav [aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  height: 3px;
+  background: currentColor;
+  border-radius: 2px;
+  inset: auto 0 2px;
+}
+.jobAlbum {
+  padding-top: calc(var(--top) + var(--head));
+}
+.jobAlbum .tiles {
+  text-shadow: 0 1px 5px #000b;
+}
+.jobAlbum .tiles:has(.tile:only-child) {
+  grid-template: 1fr / 1fr;
+}
+.jobAlbum .tile:only-child .tileText b {
+  font-size: clamp(24px, 5vw, 36px);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.workQueue.noFooter .jobAlbum {
+  grid-template-rows: minmax(0, 1fr);
+}
+.workQueue.noFooter .tileText {
+  bottom: max(6%, var(--bottom));
+}
+.jobAlbum .tileText .workState {
+  display: inline-flex;
   align-items: center;
-  padding: 0 16px;
-  position: sticky;
-  top: 0;
-  background: #101114;
-  z-index: 3;
+  font-size: 13px;
+  font-weight: 600;
+  gap: 5px;
+  padding-bottom: 5px;
 }
-.queue h3,
-.queue > p {
-  margin: 16px;
+.workState svg {
+  width: 15px;
+  height: 15px;
 }
-.queue h3 small {
-  opacity: 0.7;
-  margin-left: 6px;
+.workQueue footer {
+  font-size: 14px;
+  gap: 4px;
 }
-.workTiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(45vw, 235px), 1fr));
+.workQueue .pager button {
+  min-width: 44px;
+}
+.workQueue .pager small {
+  white-space: nowrap;
+}
+.workQueue .department {
+  color: #cbd0d9;
+  font-size: 12px;
   gap: 2px;
+  padding-inline: 1px;
 }
-.workTiles .tile {
-  aspect-ratio: 3/4;
+.department svg {
+  width: 14px;
+}
+.workQueue .middle {
+  padding-top: calc(var(--top) + var(--head));
+}
+.workQueue .middle p {
+  color: #c5c7ce;
+  max-width: 28ch;
+}
+.workQueue .toast {
+  top: calc(var(--top) + var(--head) + 10px);
+}
+.matchNotice button:first-child {
+  text-align: left;
+  min-width: 0;
+}
+.matchNotice span {
+  min-width: 0;
+}
+.matchNotice small {
+  display: block;
+  font-weight: 400;
+  color: #ddd;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.matchBefore {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 100% 0 0);
+  animation: revealFix 850ms cubic-bezier(0.45, 0, 0.2, 1) both;
+}
+.match {
+  padding-bottom: 14dvh;
+  gap: 4px;
+  text-shadow:
+    0 1px 6px #000,
+    0 1px 16px #000;
+}
+.match .badge {
+  margin-bottom: 10px;
+}
+.match.fresh {
+  animation: showMatch 0.4s ease-out 0.46s both;
+}
+.match.fresh path {
+  stroke-dasharray: 26;
+  animation: drawCheck 0.32s ease 0.68s both;
+}
+@keyframes revealFix {
+  from {
+    clip-path: inset(0);
+  }
+  to {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+@keyframes showMatch {
+  from {
+    transform: translateY(8px);
+    opacity: 0;
+  }
+}
+@keyframes drawCheck {
+  from {
+    stroke-dashoffset: 26;
+  }
+}
+@media (max-width: 759px) {
+  .jobAlbum .tiles:has(.tile:nth-child(2)):not(:has(.tile:nth-child(5))) {
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+  .jobAlbum .tile:first-child:nth-last-child(3),
+  .jobAlbum .tile:nth-last-child(2):first-child,
+  .jobAlbum .tile:nth-child(2):last-child,
+  .jobAlbum .tile:nth-child(5):last-child {
+    grid-column: 1/-1;
+  }
+}
+@media (min-width: 760px) {
+  .jobAlbum .tiles:not(:has(.tile:nth-child(5))) {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-template-rows: 1fr;
+  }
+}
+@media (max-height: 540px) {
+  .workQueue {
+    --head: 48px;
+  }
+  .workHead {
+    display: flex;
+  }
+  .workHead h2 {
+    display: none;
+  }
+  .workHead nav {
+    margin-left: 12px;
+  }
+  .workHead .pill {
+    white-space: nowrap;
+  }
+  .jobAlbum .tile .symbol svg {
+    max-height: 36%;
+  }
+  .jobAlbum .tileTop {
+    top: 4px;
+    font-size: 12px;
+  }
+  .jobAlbum .tileText b {
+    font-size: 15px;
+  }
+  .jobAlbum .tileText small {
+    font-size: 12px;
+  }
+  .match h2,
+  .match p {
+    position: absolute;
+    clip-path: inset(100%);
+  }
 }
 .note {
   overflow-wrap: anywhere;

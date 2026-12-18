@@ -1,13 +1,26 @@
 import { Link } from 'react-router-dom'
 import { Fullscreen } from '../../field/Fullscreen'
-import { useState } from 'react'
-import { demoMode, fieldPath, type FieldReport } from '../api/field'
-import { api, ApiError, type ReportDetail } from '../api/client'
-import { claimJob, listJobs, submitProof, type WorkerJob } from '../api/worker'
+import { useEffect, useRef, useState } from 'react'
+import { contributions } from '../api/contributions'
+import { useLocationFix } from './useLocationFix'
+import WorkQueue from './WorkQueue'
+import { distance, returned, returnLabel, sectionOf, sortJobs, type Task } from './workOrder'
+import { demoMode, fieldPath } from '../api/field'
+import { ApiError } from '../api/client'
+import { claimJob, submitProof } from '../api/worker'
 import { listDemo, workerAction } from '../api/demo'
 import { Camera } from '../../field/Camera'
-import { Cover, Deck, Tool, Photo, Pair, Sheet, Icon, Actions, Tile } from '../../field/UI'
-import { team, teams, nameOf, place, time, usePhoto, useRefresh } from '../../field/helpers'
+import { Cover, Deck, Tool, Pair, Sheet, Icon, Actions } from '../../field/UI'
+import {
+  team,
+  teams,
+  nameOf,
+  place,
+  time,
+  usePhoto,
+  useRefresh,
+  usePageSize,
+} from '../../field/helpers'
 
 const label = {
   new: 'Incoming',
@@ -17,45 +30,6 @@ const label = {
   verified: 'Done',
   rejected: 'Declined',
 }
-type Task = FieldReport | WorkerJob
-function returned(r: Task) {
-  return 'review' in r ? r.review.state === 'returned' : !!r.review_note
-}
-function rank(r: Task) {
-  if (r.status === 'in_progress') return returned(r) ? 0 : 1
-  return r.status === 'routed' ? 2 : r.status === 'resolved' ? 3 : 4
-}
-const groups = ['Returned', 'Working', 'Open', 'Awaiting confirmation', 'History']
-// A completed job drops out of GET /worker/reports. Never silently replace an
-// open card with a different job, especially while someone is swiping.
-function DepartedJob({ id, back }: { id: number; back: () => void }) {
-  const { value, error } = useRefresh(() => api<ReportDetail>('/api/reports/' + id), String(id))
-  const done = value?.status === 'verified'
-  return (
-    <Deck moves={{ up: ['Queue', back] }}>
-      <Photo src={done ? value.photo_after_url || value.photo_before_url : null} />
-      <div className="shade" />
-      <div className="middle">
-        {done && (
-          <div className="badge verified">
-            <Icon id="check" />
-          </div>
-        )}
-        <h2>{done ? 'Done' : value || error ? 'Job no longer in your queue' : 'Checking job…'}</h2>
-        <button className="pill" onClick={back}>
-          Work queue
-        </button>
-      </div>
-      {done && (
-        <div className="caption">
-          <h1>{nameOf(value)}</h1>
-          <p>{place(value)}</p>
-        </div>
-      )}
-    </Deck>
-  )
-}
-
 export default function WorkerJobs() {
   const filterKey = demoMode ? 'kaputt.team' : 'kaputt.worker.department'
   const [filter, filterBy] = useState(localStorage.getItem(filterKey) || '')
@@ -63,30 +37,62 @@ export default function WorkerJobs() {
     () => Number(new URLSearchParams(location.search).get('job')) || undefined,
   )
   const [mode, view] = useState<'job' | 'queue' | 'camera' | 'proof' | 'compare'>(
-    demoMode || focus ? 'job' : 'queue',
+    focus ? 'job' : 'queue',
   )
   const [modal, open] = useState(''),
     [busy, wait] = useState(''),
     [error, warn] = useState('')
   const [draft, setDraft] = useState<{ blob: Blob; attempt: string; id: number }>()
   const src = usePhoto(draft?.blob)
+  const [history] = useState(() => (demoMode ? undefined : contributions()))
+  const [section, select] = useState(0)
+  const [page, turn] = useState(0)
+  const size = usePageSize()
+  const fix = useLocationFix()
+  const waiting = useRef(new Set<number>())
+  const [matched, celebrate] = useState<number>()
   const list = useRefresh<Task[]>(
     () =>
-      !demoMode
-        ? listJobs(filter)
+      history
+        ? history.load(filter)
         : listDemo().then((rows) => rows.filter((j) => !filter || j.department === filter)),
     filter,
     !busy && mode !== 'camera' && mode !== 'proof',
   )
-  const jobs = [...(list.value || [])].sort((a, b) => rank(a) - rank(b))
-  const r = jobs.find((j) => j.id === focus) || (demoMode ? jobs[0] : undefined)
+  const jobs = sortJobs(list.value || [], fix.point)
+  const r = jobs.find((j) => j.id === focus)
+  useEffect(() => {
+    if (!list.value) return
+    const match = list.value.find((row) => row.status === 'verified' && waiting.current.has(row.id))
+    if (match) celebrate(match.id)
+    waiting.current = new Set(
+      list.value.filter((row) => row.status === 'resolved').map((row) => row.id),
+    )
+  }, [list.value])
+  function change(group: number, n: number) {
+    select(group)
+    turn(n)
+    if (group === 2) celebrate(undefined)
+  }
   const reviewNote = r && ('review' in r ? r.review.note : r.review_note)
   function queue() {
+    if (r) {
+      const group = sectionOf(r)
+      const index = jobs.filter((row) => sectionOf(row) === group).indexOf(r)
+      change(group, Math.floor(index / size))
+    }
     open('')
     show(undefined)
     view('queue')
     warn('')
     setDraft(undefined)
+  }
+  function department(code: string) {
+    localStorage.setItem(filterKey, code)
+    filterBy(code)
+    list.setValue(undefined)
+    queue()
+    change(section, 0)
   }
   function job(id: number) {
     show(id)
@@ -97,24 +103,14 @@ export default function WorkerJobs() {
   const menu = (
     <button className="pill" onClick={() => open('menu')}>
       Worker · {demoMode ? 'Demo' : 'Live'}
-      <Icon id="compare" />
+      <Icon id="down" />
     </button>
   )
   const options = modal === 'menu' && (
     <Sheet close={() => open('')}>
       <h2>Kaputt · Worker</h2>
       <p>{demoMode ? 'Demo jobs on this device' : 'Jobs you take are linked to this browser.'}</p>
-      <select
-        aria-label="Department"
-        value={filter}
-        onChange={(e) => {
-          const code = e.target.value
-          localStorage.setItem(filterKey, code)
-          filterBy(code)
-          list.setValue([])
-          queue()
-        }}
-      >
+      <select aria-label="Department" value={filter} onChange={(e) => department(e.target.value)}>
         <option value="">All departments</option>
         {Object.entries(teams).map(([id, t]) => (
           <option key={id} value={id}>
@@ -137,44 +133,37 @@ export default function WorkerJobs() {
       )}
     </Sheet>
   )
-  if (!demoMode && mode !== 'queue' && focus && list.value && !r)
-    return <DepartedJob key={focus} id={focus} back={queue} />
+  if (mode !== 'queue' && focus && list.value && !r)
+    return (
+      <Deck moves={{ up: ['Queue', queue] }}>
+        <div className="middle">
+          <h2>Job no longer in your queue</h2>
+          <button className="pill" onClick={queue}>
+            Work queue
+          </button>
+        </div>
+      </Deck>
+    )
   if (mode === 'queue' || !r)
     return (
       <>
-        <main className="queue">
-          <div className="toolbar">
-            <h2>Work queue</h2>
-            {menu}
-          </div>
-          {filter && <p>{team(filter)}</p>}
-          {(error || list.error) && <p role="alert">{error || list.error}</p>}
-          {!jobs.length && !list.error && (
-            <div className="middle">
-              <Icon id="grid" />
-              <h2>{!list.value ? 'Connecting…' : 'No jobs yet'}</h2>
-              <p>New reports will appear here.</p>
-              <a className="pill" href={fieldPath('/')}>
-                Open reporter
-              </a>
-            </div>
-          )}
-          {groups.map((title, i) => {
-            const rows = jobs.filter((j) => rank(j) === i)
-            return rows.length ? (
-              <section key={i}>
-                <h3>
-                  {title} <small>{rows.length}</small>
-                </h3>
-                <div className="workTiles">
-                  {rows.map((j) => (
-                    <Tile key={j.id} job={j} open={() => job(j.id)} />
-                  ))}
-                </div>
-              </section>
-            ) : null
-          })}
-        </main>
+        <WorkQueue
+          jobs={jobs}
+          menu={menu}
+          section={section}
+          page={page}
+          size={size}
+          change={change}
+          open={job}
+          location={fix}
+          loading={!list.value && !list.error}
+          error={error || list.error}
+          clearError={error ? () => warn('') : undefined}
+          department={filter}
+          clear={() => department('')}
+          match={jobs.find((j) => j.id === matched && j.status === 'verified')}
+          dismiss={() => celebrate(undefined)}
+        />
         {options}
       </>
     )
@@ -182,7 +171,8 @@ export default function WorkerJobs() {
       r.status === 'routed' &&
       r.severity !== 'urgent' &&
       (demoMode || ('assignment' in r && r.assignment === 'available')),
-    working = r.status === 'in_progress' && (demoMode || ('assignment' in r && r.assignment === 'mine'))
+    working =
+      r.status === 'in_progress' && (demoMode || ('assignment' in r && r.assignment === 'mine'))
   const after = ['verified', 'resolved'].includes(r.status) ? r.photo_after_url : null
   function capture() {
     show(r.id)
@@ -207,6 +197,7 @@ export default function WorkerJobs() {
         : status === 'proof'
           ? await submitProof(r.id, draft!)
           : await claimJob(r.id)
+      if ('assignment' in result) history?.remember(result)
       list.setValue((rows) => rows?.map((j) => (j.id === r.id ? result : j)))
 
       job(r.id)
@@ -260,6 +251,9 @@ export default function WorkerJobs() {
       </Deck>
     )
   }
+  const done = r.status === 'verified'
+  const fresh = done && matched === r.id
+  const near = distance(r, fix.point)
   const accept = () => (available ? update('in_progress') : capture())
   const right = available ? 'Take job' : 'After photo'
   const compare = () => {
@@ -278,13 +272,29 @@ export default function WorkerJobs() {
         }}
       >
         <Cover point={r} src={after || r.photo_before_url} />
+        {fresh && r.photo_before_url && (
+          <div className="matchBefore">
+            <Cover point={r} src={r.photo_before_url} />
+          </div>
+        )}
         <div className="shade" />
+        {done && (
+          <div className={'middle match' + (fresh ? ' fresh' : '')} role="status">
+            <div className="badge verified">
+              <Icon id="check" />
+            </div>
+            <h2>Done</h2>
+            <p>Reporter confirmed your fix</p>
+          </div>
+        )}
         <header>
           {menu}
           <Tool icon="grid" label="Work queue" action={queue} />
         </header>
         <div className="caption">
-          <span className="tag">{returned(r) && working ? 'Returned' : label[r.status]}</span>
+          {!done && (
+            <span className="tag">{returned(r) && working ? returnLabel(r) : label[r.status]}</span>
+          )}
           <h1>
             <button
               onClick={() => {
@@ -295,7 +305,7 @@ export default function WorkerJobs() {
               {nameOf(r)}
             </button>
           </h1>
-          <p>{time(r.created_at)}</p>
+          <p>{time(done ? r.updated_at : r.created_at)}</p>
           <button
             className="meta"
             onClick={() => {
@@ -303,6 +313,7 @@ export default function WorkerJobs() {
               open('details')
             }}
           >
+            {near && near + ' · '}
             {place(r)} · {team(r.department)}
           </button>
           {working && reviewNote && <p className="note">{reviewNote}</p>}

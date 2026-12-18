@@ -66,7 +66,9 @@ async function run() {
     }
     const contenders = await Promise.all([claim(a), claim(b)])
     await Promise.all(contenders.map(({ p }) => swipe(p, true)))
-    const codes = await Promise.all(contenders.map(async ({ response }) => (await response).status()))
+    const codes = await Promise.all(
+      contenders.map(async ({ response }) => (await response).status()),
+    )
     assert.deepEqual([...codes].sort(), [200, 409])
     const worker = contenders[codes.indexOf(200)].p
     await contenders[codes.indexOf(409)].p.getByText('Another worker took this job.').waitFor()
@@ -111,6 +113,17 @@ async function run() {
     await swipe(r, true)
     await r.getByText('Fix confirmed', { exact: true }).waitFor()
     await worker.getByText('Done', { exact: true }).waitFor()
+    await worker.getByText('Reporter confirmed your fix').waitFor()
+    await worker.reload()
+    await worker.getByText('Reporter confirmed your fix').waitFor()
+    await btn(worker, 'Work queue').tap()
+    await worker.locator('nav [aria-pressed=true]').filter({ hasText: 'Done' }).waitFor()
+    await worker.locator('.tile').filter({ hasText: 'Broken bin' }).tap()
+    await btn(worker, 'Compare').tap()
+    await worker.getByRole('slider', { name: 'Compare photos' }).waitFor()
+    const other = contenders[codes.indexOf(409)].p
+    await other.goto(job)
+    await other.getByText('Job no longer in your queue').waitFor()
     const final = await detail()
     assert.equal(final.status, 'verified')
     assert.deepEqual(
@@ -119,7 +132,7 @@ async function run() {
     )
     assert.deepEqual(errors, [])
     console.log(
-      'Passed concurrent claims, worker reload, lost response, return, retry, stale and final review',
+      'Passed concurrent claims, worker reload, lost response, return, retry, stale review and personal history',
     )
   } finally {
     await browser.close()
