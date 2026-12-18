@@ -100,10 +100,33 @@ async function run() {
         proof: { review: 'returned', ai_check: { fixed: false, reason: 'Lamp is out of frame' } },
       },
     )
-    await p.route(base + '/api/worker/reports', (route) => route.fulfill({ json: jobs }))
+    let outage = true
+    await p.route(base + '/api/worker/reports', (route) =>
+      outage
+        ? route.fulfill({
+            status: 502,
+            contentType: 'text/html',
+            body: '<html>Gateway error</html>',
+          })
+        : route.fulfill({ json: jobs }),
+    )
     await p.goto(base + '/worker')
+    await p.getByText('Can’t load jobs').waitFor()
+    assert.equal(await p.locator('nav small').count(), 0)
+    assert.equal(await p.getByText('No open jobs').count(), 0)
+    assert.equal(await p.getByText('Error', { exact: true }).count(), 0)
+    await snap('workerUnavailable')
+    outage = false
+    await btn(p, 'Retry now').tap()
     await titles.first().waitFor()
     assert.equal(await titles.count(), 6)
+    // Keep the last good page during an outage, then clear the notice without a tap.
+    outage = true
+    const reconnecting = p.getByText('Showing previous jobs. Reconnecting…')
+    await reconnecting.waitFor()
+    assert.equal(await titles.count(), 6)
+    outage = false
+    await reconnecting.waitFor({ state: 'detached' })
     await p.evaluate(() => {
       navigator.geolocation.getCurrentPosition = (_, fail) => fail({ code: 1 })
     })

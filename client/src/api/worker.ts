@@ -23,7 +23,11 @@ function workerHeaders() {
 const root = '/api/worker/reports'
 export function listJobs(department: string) {
   const query = department ? '?' + new URLSearchParams({ department }) : ''
-  return api<WorkerJob[]>(root + query, { headers: workerHeaders(), cache: 'no-store' })
+  return api<WorkerJob[]>(root + query, {
+    headers: workerHeaders(),
+    cache: 'no-store',
+    signal: AbortSignal.timeout(12000),
+  })
 }
 
 export function claimJob(id: number) {

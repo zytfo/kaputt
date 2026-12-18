@@ -51,12 +51,13 @@ export default function WorkerJobs() {
   const fix = useLocationFix()
   const waiting = useRef(new Set<number>())
   const [matched, celebrate] = useState<number>()
+  const [attempt, retry] = useState(0)
   const list = useRefresh<Task[]>(
     () =>
       history
         ? history.load(filter)
         : listDemo().then((rows) => rows.filter((j) => !filter || j.department === filter)),
-    filter,
+    filter + '/' + attempt,
     !busy && mode !== 'camera' && mode !== 'proof',
   )
   const jobs = sortJobs(list.value || [], fix.point)
@@ -156,8 +157,10 @@ export default function WorkerJobs() {
           change={change}
           open={job}
           location={fix}
-          loading={!list.value && !list.error}
-          error={error || list.error}
+          loading={!list.value}
+          failed={!!list.error}
+          retry={() => retry((n) => n + 1)}
+          error={error}
           clearError={error ? () => warn('') : undefined}
           department={filter}
           clear={() => department('')}
@@ -345,7 +348,11 @@ export default function WorkerJobs() {
             )}
           </footer>
         )}
-        {(error || list.error) && <div className="toast alert">{error || list.error}</div>}
+        {(error || list.error) && (
+          <div className="toast alert" role="alert">
+            {error || 'Couldn’t refresh this job. Retrying…'}
+          </div>
+        )}
       </Deck>
       {options}
       {modal === 'details' && (

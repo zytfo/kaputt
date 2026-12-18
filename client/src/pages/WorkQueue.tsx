@@ -22,6 +22,8 @@ type Props = {
   open: (id: number) => void
   location: ReturnType<typeof useLocationFix>
   loading: boolean
+  failed: boolean
+  retry: () => void
   error: string
   department?: string
   clear: () => void
@@ -40,6 +42,8 @@ export default function WorkQueue({
   open,
   location,
   loading,
+  failed,
+  retry,
   error,
   department,
   clear,
@@ -103,9 +107,13 @@ export default function WorkQueue({
       </div>
     </div>
   )
-  const problem = error || (section === 0 && location.problem)
-  const closeProblem = error ? clearError : () => location.pick()
-  const footer = section === 0 || department || count > 1
+  const problem =
+    error ||
+    (failed && rows.length
+      ? 'Showing previous jobs. Reconnecting…'
+      : section === 0 && location.problem)
+  const closeProblem = error || failed ? clearError : () => location.pick()
+  const footer = (!loading && section === 0) || department || count > 1
   return (
     <Deck
       key={section + '-' + current}
@@ -123,26 +131,37 @@ export default function WorkQueue({
           {sections.map((title, i) => (
             <button key={title} aria-pressed={section === i} onClick={() => change(i, 0)}>
               {title}
-              <small>{groups[i].length}</small>
+              {!loading && <small>{groups[i].length}</small>}
             </button>
           ))}
         </nav>
       </header>
-      {!rows.length && (
-        <div className="middle">
-          <Icon id={section === 2 ? 'check' : section === 1 ? 'clock' : 'grid'} />
-          <h2>{loading ? 'Connecting…' : empty[section]}</h2>
-          {!loading && <p>{department ? 'Filtered by ' + department : hints[section]}</p>}
-          {!loading && section !== 0 && (
-            <button className="pill" onClick={() => change(0, 0)}>
-              Find jobs
-            </button>
-          )}
+      {!rows.length && failed ? (
+        <div className="middle" role="status">
+          <Icon id="retry" />
+          <h2>Can’t load jobs</h2>
+          <p>We’ll keep trying automatically.</p>
+          <button className="primary" onClick={retry}>
+            Retry now
+          </button>
         </div>
+      ) : (
+        !rows.length && (
+          <div className="middle">
+            <Icon id={section === 2 ? 'check' : section === 1 ? 'clock' : 'grid'} />
+            <h2>{loading ? 'Connecting…' : empty[section]}</h2>
+            {!loading && <p>{department ? 'Filtered by ' + department : hints[section]}</p>}
+            {!loading && section !== 0 && (
+              <button className="pill" onClick={() => change(0, 0)}>
+                Find jobs
+              </button>
+            )}
+          </div>
+        )
       )}
       {footer && (
         <footer>
-          {section === 0 ? (
+          {!loading && section === 0 ? (
             <button
               aria-pressed={sorted}
               onClick={() => {
