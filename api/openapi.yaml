@@ -39,6 +39,31 @@ tags:
       token here and join the room with any LiveKit client (livekit-client / @livekit/components-react);
       the backend hosts Percept-1 in that room. The /api/voice/tools/* paths are deprecated:
       Percept-1 runs our tools in-process, so nothing calls them.
+
+      How a frontend joins (livekit-client 2.x; see backend/app/static/voice-test.html):
+
+      ```ts
+      import { Room, RoomEvent, Track } from 'livekit-client'
+      const { livekit_url, token } = await post('/api/voice/sessions', { citizen_id, lat, lng })
+      const room = new Room()
+      room.on(RoomEvent.TrackSubscribed, (track) => {       // Percept-1's voice
+        if (track.kind === Track.Kind.Audio) document.body.appendChild(track.attach())
+      })
+      room.registerTextStreamHandler('lk.transcription', async (reader, { identity }) => {
+        const text = await reader.readAll()                 // live captions, both sides
+        const who = identity.startsWith('percept-1-') ? 'agent' : 'me'
+      })
+      await room.connect(livekit_url, token)                // call inside the tap handler (audio unlock)
+      await room.localParticipant.setMicrophoneEnabled(true)
+      await room.localParticipant.setCameraEnabled(true, { facingMode: 'environment' }) // resident only
+      // hang up: room.disconnect()
+      ```
+
+      Percept-1 joins about 1.5 s after the person, as a participant whose identity starts with
+      `percept-1-`. The resident must join within 60 s of getting the token. When the resident's
+      report is filed, the usual `created` event arrives on the event stream. The department phone
+      joins with microphone only; its result arrives as `call_finished`. One open Show & tell per
+      citizen (409 `voice_session_open`) and at most 5 at once (503 `voice_busy`).
   - name: worker
     description: "Used by client/ (worker role): jobs, claims, proof; the reporter reviews"
   - name: shared
@@ -640,6 +665,22 @@ paths:
   # These are "actions" (tools) that the voice agent configured on the Mazed
   # platform calls over HTTPS. They are platform-neutral on purpose: any voice
   # platform that can call an HTTP tool can use them. Auth: X-Kaputt-Secret header.
+  /api/voice/status:
+    get:
+      tags: [voice]
+      operationId: voiceStatus
+      summary: Which voice features the apps should show
+      description: |
+        `show_and_tell`: show the client's Show & tell button. `live_department_calls`: follow-up
+        calls are live LiveKit rooms the admin app can answer (voice provider `mazed`). Voice is
+        English only.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VoiceStatus" }
+
   /api/voice/sessions:
     post:
       tags: [voice]
@@ -680,6 +721,23 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
               example: { detail: "all lines are busy; try again in a minute", code: "voice_busy" }
+
+  /api/admin/voice/calls:
+    get:
+      tags: [admin, voice]
+      operationId: openCalls
+      security: [{ AdminToken: [] }]
+      summary: Calls waiting for the department, oldest first
+      description: |
+        For a page opened or reloaded after `call_started`. A call drops off the list when it has
+        an outcome (`call_finished`). Then get a token with `POST /api/admin/voice/rooms/{room}/token`.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/OpenCall" } }
+        "401": { $ref: "#/components/responses/AdminUnauthorized" }
 
   /api/admin/voice/rooms/{room}/token:
     post:
@@ -1259,6 +1317,25 @@ components:
               properties:
                 state: { type: string, enum: [none, pending, returned, confirmed] }
                 note: { type: [string, "null"] }
+
+    VoiceStatus:
+      type: object
+      required: [show_and_tell, live_department_calls, language]
+      properties:
+        show_and_tell: { type: boolean }
+        live_department_calls: { type: boolean }
+        language: { type: string, enum: [en] }
+
+    OpenCall:
+      type: object
+      required: [call_id, room, report_id, department, title, started_at]
+      properties:
+        call_id: { type: integer }
+        room: { type: string, example: call-12-3f2a9c1b }
+        report_id: { type: integer }
+        department: { $ref: "#/components/schemas/DepartmentCode" }
+        title: { type: string, example: Pothole }
+        started_at: { type: string, format: date-time }
 
     VoiceRoom:
       type: object

@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from fastapi import APIRouter, Depends
 from pydantic import UUID4, BaseModel, Field
 
@@ -42,3 +44,41 @@ async def department_phone(room: str):
     identity = tokens.new_identity(f"dept-{(call['department'] or 'operator').lower()}")
     return VoiceRoom(room=room, identity=identity, livekit_url=settings.livekit_url,
                      token=tokens.mint(identity, room, call["department"] or "Operator"))
+
+
+class VoiceStatus(BaseModel):
+    show_and_tell: bool
+    live_department_calls: bool
+    language: str
+
+
+@router.get("/voice/status", response_model=VoiceStatus)
+async def voice_status():
+    """What the apps should show: the Show & tell button and the department phone."""
+    from .. import providers
+
+    ready = tokens.configured() and bool(settings.mazed_api_key)
+    return VoiceStatus(show_and_tell=ready, live_department_calls=ready and providers.active("voice") == "mazed",
+                       language="en")
+
+
+class OpenCall(BaseModel):
+    call_id: int
+    room: str
+    report_id: int
+    department: str
+    title: str
+    started_at: datetime
+
+
+@router.get("/admin/voice/calls", response_model=list[OpenCall], dependencies=[Depends(require_admin)])
+async def open_calls():
+    """Calls waiting for the department to pick up, oldest first (for a page opened after call_started)."""
+    async with db.pool.connection() as conn:
+        rows = await (await conn.execute(
+            """select c.id as call_id, c.external_call_id as room, r.id as report_id, r.department,
+                      r.title, c.created_at as started_at
+               from calls c join reports r on r.id = c.report_id
+               where c.outcome is null and c.external_call_id like 'call-%%'
+               order by c.created_at, c.id limit 50""")).fetchall()
+    return [OpenCall(**r) for r in rows]

@@ -103,7 +103,8 @@ export interface paths {
         /**
          * Take a job (routed → in_progress)
          * @description Atomic. Claiming again as the same worker is a no-op 200. While a worker holds the job,
-         *     the agent stops chasing the department.
+         *     the agent stops chasing the department. A claim with no proof within 2 days is released:
+         *     the job goes back to `routed` (event `status_changed`, "the job is open again").
          */
         post: operations["claimJob"];
         delete?: never;
@@ -147,7 +148,8 @@ export interface paths {
          * The reporter confirms the worker's photo (→ verified) or returns the job (→ in_progress)
          * @description Anyone subscribed to the report may review (merged duplicates included); the first
          *     decision wins. `proof_id` must be the current pending proof. `/verify` stays the path
-         *     for a resident's own after photo when no worker is involved.
+         *     for a resident's own after photo when no worker is involved; on a worker's job it
+         *     answers 409 `use_review`, until the worker's photo has waited 2 days without a review.
          */
         post: operations["reviewProof"];
         delete?: never;
@@ -368,6 +370,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/voice/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Which voice features the apps should show
+         * @description `show_and_tell`: show the client's Show & tell button. `live_department_calls`: follow-up
+         *     calls are live LiveKit rooms the admin app can answer (voice provider `mazed`). Voice is
+         *     English only.
+         */
+        get: operations["voiceStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/voice/sessions": {
         parameters: {
             query?: never;
@@ -385,6 +409,27 @@ export interface paths {
          *     up in "My reports" and the event stream like any other (source `voice`).
          */
         post: operations["startVoiceSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/voice/calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Calls waiting for the department, oldest first
+         * @description For a page opened or reloaded after `call_started`. A call drops off the list when it has
+         *     an outcome (`call_finished`). Then get a token with `POST /api/admin/voice/rooms/{room}/token`.
+         */
+        get: operations["openCalls"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -797,6 +842,23 @@ export interface components {
                 state: "none" | "pending" | "returned" | "confirmed";
                 note: string | null;
             };
+        };
+        VoiceStatus: {
+            show_and_tell: boolean;
+            live_department_calls: boolean;
+            /** @enum {string} */
+            language: "en";
+        };
+        OpenCall: {
+            call_id: number;
+            /** @example call-12-3f2a9c1b */
+            room: string;
+            report_id: number;
+            department: components["schemas"]["DepartmentCode"];
+            /** @example Pothole */
+            title: string;
+            /** Format: date-time */
+            started_at: string;
         };
         VoiceRoom: {
             /** @example report-3f2a9c1b */
@@ -1724,6 +1786,26 @@ export interface operations {
             403: components["responses"]["DemoModeOff"];
         };
     };
+    voiceStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceStatus"];
+                };
+            };
+        };
+    };
     startVoiceSession: {
         parameters: {
             query?: never;
@@ -1782,6 +1864,27 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    openCalls: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenCall"][];
+                };
+            };
+            401: components["responses"]["AdminUnauthorized"];
         };
     };
     answerDepartmentCall: {

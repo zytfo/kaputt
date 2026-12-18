@@ -188,3 +188,34 @@ async def test_department_prompt_keeps_report_text_as_untrusted_data(app):
     head, sep, rest = prompt.partition("<report>")
     assert sep and "</report>" in rest and "untrusted" in head
     assert report.description_ai not in head
+
+
+async def test_voice_status_tells_the_apps_what_to_show(client, livekit_on):
+    from app import providers
+
+    body = check("GET", "/api/voice/status", await client.get("/api/voice/status"), 200)
+    assert body == {"show_and_tell": True, "live_department_calls": False, "language": "en"}
+    providers._other["voice"] = "mazed"
+    try:
+        assert (await client.get("/api/voice/status")).json()["live_department_calls"] is True
+    finally:
+        providers._other["voice"] = "fake"
+
+
+async def test_voice_status_when_not_configured(client):
+    body = check("GET", "/api/voice/status", await client.get("/api/voice/status"), 200)
+    assert body["show_and_tell"] is False and body["live_department_calls"] is False
+
+
+async def test_open_calls_list_for_the_department_phone(client, admin_headers, mazed_voice):
+    rid = await new_report("pothole")
+    assert (await client.get("/api/admin/voice/calls")).status_code == 401
+    ev = (await client.post("/api/admin/clock/advance", json={"days": 7}, headers=admin_headers)).json()["events"]
+    room = next(e for e in ev if e["type"] == "call_started")["payload"]["room"]
+    calls = check("GET", "/api/admin/voice/calls", await client.get("/api/admin/voice/calls", headers=admin_headers), 200)
+    assert [(c["room"], c["report_id"], c["department"]) for c in calls] == [(room, rid, "MA28")] and calls[0]["title"]
+    from app.adapters import voice  # answered calls drop off the list
+    from app.voice import department
+
+    await department.DepartmentCall(report_id=rid, call_id=calls[0]["call_id"], room=room).record_outcome("Thursday", 2)
+    assert (await client.get("/api/admin/voice/calls", headers=admin_headers)).json() == []
