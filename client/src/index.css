@@ -1,4 +1,4 @@
-@import '../../client/field/style.css';
+@import '../field/style.css';
 .coords {
   display: flex;
   gap: 6px;
