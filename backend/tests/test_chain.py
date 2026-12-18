@@ -103,14 +103,19 @@ async def test_fuji_adapter_on_a_real_evm():
     address = w3.eth.wait_for_transaction_receipt(deploy).contractAddress
     fuji = chain_adapter.FujiChain(w3=w3, address=address, sender=me)
     h = "0x" + "ab" * 32
-    tx1 = await fuji.file_report(7, h, "waste", "MA48", "u2edk8", "routed")
-    tx2 = await fuji.set_status(7, "verified")
+    day = 86_400
+    tx1 = await fuji.file_report(7, h, "waste", "MA48", "u2edk8", "routed", 1_800_000_000)
+    tx2 = await fuji.set_status(7, "verified", 1_800_000_000 + 9 * day)  # the demo clock may run ahead
     assert tx1 != tx2 and tx1.startswith("0x")
     assert await fuji.read_hash(7) == h and await fuji.read_hash(8) is None
     with pytest.raises(Exception):
-        await fuji.file_report(7, h, "waste", "MA48", "u2edk8", "routed")  # filed once only
-    logs = fuji.contract.events.StatusChanged().get_logs(from_block=0)
-    assert [bytes(l.args.status).rstrip(b"\0").decode() for l in logs] == ["routed", "verified"]
+        await fuji.file_report(7, h, "waste", "MA48", "u2edk8", "routed", 1_800_000_000)  # filed once only
+    with pytest.raises(Exception):
+        await fuji.set_status(7, "in_progress", 1_800_000_000)  # time cannot go backwards
+    evs = await fuji.read_events()
+    assert evs == [{"event": "filed", "id": 7, "department": "MA48", "at": 1_800_000_000},
+                   {"event": "status", "id": 7, "status": "routed", "at": 1_800_000_000},
+                   {"event": "status", "id": 7, "status": "verified", "at": 1_800_000_000 + 9 * day}]
 
 
 async def test_switching_to_fuji_re_anchors_test_ledger_records(client, monkeypatch):
@@ -132,3 +137,38 @@ async def test_switching_to_fuji_re_anchors_test_ledger_records(client, monkeypa
         row = await (await conn.execute(
             "select network from chain_jobs where report_id = %s and kind = 'file'", (rid,))).fetchone()
     assert row["network"] == "fuji"
+
+
+def test_department_stats_from_events_only():
+    from app.agent import chain_stats
+
+    d = 86_400
+    ev = [
+        {"event": "filed", "id": 1, "department": "MA28", "at": 0},
+        {"event": "status", "id": 1, "status": "routed", "at": 0},
+        {"event": "status", "id": 1, "status": "resolved", "at": 9 * d},
+        {"event": "status", "id": 1, "status": "verified", "at": 10 * d},  # fixed counts at resolved
+        {"event": "filed", "id": 2, "department": "MA28", "at": 0},
+        {"event": "status", "id": 2, "status": "verified", "at": 5 * d},
+        {"event": "filed", "id": 3, "department": "MA28", "at": 0},  # still open
+        {"event": "filed", "id": 4, "department": "MA48", "at": 0},
+        {"event": "status", "id": 4, "status": "rejected", "at": d},
+        {"event": "status", "id": 9, "status": "resolved", "at": d},  # never filed: ignored
+    ]
+    rows = {r["department"]: r for r in chain_stats.compute(ev, now=20 * d)}
+    ma28 = rows["MA28"]
+    assert (ma28["reports"], ma28["fixed"], ma28["open"], ma28["rejected"]) == (3, 2, 1, 0)
+    assert ma28["avg_days_to_fix"] == 7.0 and ma28["median_days_to_fix"] == 7.0
+    assert ma28["oldest_open_days"] == 20.0
+    assert rows["MA48"]["rejected"] == 1 and rows["MA48"]["avg_days_to_fix"] is None
+
+
+async def test_public_stats_endpoint(client, admin_headers):
+    rid = await new_report("pothole")
+    await client.post("/api/admin/clock/advance", json={"days": 4}, headers=admin_headers)
+    await force_status(rid, "resolved")
+    await anchor.run_once()
+    body = check("GET", "/api/chain/departments", await client.get("/api/chain/departments"), 200)
+    assert body["network"] == "fake" and body["events"] >= 3
+    ma28 = next(r for r in body["departments"] if r["department"] == "MA28")
+    assert ma28["fixed"] >= 1 and ma28["avg_days_to_fix"] is not None and ma28["name"]

@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     fuji_chain_id: int = 43113
     fuji_private_key: str = ""        # agent wallet, testnet only
     fuji_registry_address: str = ""   # KaputtRegistry, from chain/deploy.py
+    fuji_registry_block: int = 0      # its deployment block: where reading events starts
 
     anthropic_api_key: str = ""
     anthropic_vision_model: str = "claude-opus-5-5"

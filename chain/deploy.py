@@ -29,4 +29,5 @@ tx_hash = w3.eth.send_raw_transaction(account.sign_transaction(tx).raw_transacti
 receipt = w3.eth.wait_for_transaction_receipt(tx_hash, timeout=120)
 print(f"deployed in tx {w3.to_hex(tx_hash)}")
 print(f"FUJI_REGISTRY_ADDRESS={receipt.contractAddress}")
+print(f"FUJI_REGISTRY_BLOCK={receipt.blockNumber}")
 print(f"https://testnet.snowtrace.io/address/{receipt.contractAddress}")

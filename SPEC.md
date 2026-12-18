@@ -613,6 +613,31 @@ After UC5: the report shows "Erledigt ✓", the explorer opens with the `StatusC
 3. *Confirm fix:* upload the "after" photo, see the verify result.
 4. Optional fields in settings: phone (for SMS), wallet address (for rewards).
 
+#### `client/` — what is still to build (backend ready, see `api/openapi.yaml`)
+
+Already in the client: preview, worker jobs, claim, proof, reporter review, Show & tell.
+Each item below is additive; keep the current flow when its data is absent.
+
+1. **On-chain badge in My reports and report detail.** When the report has `chain`, show
+   **Verified on-chain** linking to `chain.explorer_url` (Snowtrace). Until then, nothing.
+2. **"Check on the blockchain" in report detail.** `GET /api/reports/{id}/chain`:
+   - a timeline: the filing and each status change, with its time (`anchored_at`) and a
+     link per transaction (`explorer_url`; null on the test ledger, then show no link);
+   - `matches: true` → "This record has not been changed since it was filed";
+     `false` → a red warning; `null` → "Being recorded…" (also while `pending > 0`);
+   - a one-line privacy note: only a fingerprint (hash) and a ~1 km area are public,
+     never the photo, text, name or exact location.
+   - Live: refresh when a `chain_anchored` event for this report arrives on the stream.
+3. **Public "How fast does Vienna fix things?" page** (no login, e.g. `/city`).
+   `GET /api/chain/departments`: per department `avg_days_to_fix`, `median_days_to_fix`,
+   `fixed`, `open`, `oldest_open_days`, sorted slowest first; caption "Computed only from
+   the public blockchain record" with a link to `contract_url`. This is the §9 demo
+   moment: "MA 28 takes 9 days on average", and anyone can check it.
+4. **Merged reports.** A report with `merged_into` set: show "Merged into report #N"
+   with a link, instead of the rejection text.
+5. **Proof ids are integers** (`Proof.id`, `ReviewIn.proof_id`); `src/api/field.ts` and
+   the demo data still type them as strings.
+
 ### `admin/` — two tabs
 - *Department:* a queue per department (dropdown MA 48 / MA 28 / MA 33 / MA 42), report detail with photo, AI description and the German letter, buttons **In progress / Resolved / Reject (reason)**, and a phone number field the agent calls.
 - *Operator:* map of all reports, live agent feed (SSE), stats, the **+7 days** button and the current virtual date.
@@ -647,7 +672,8 @@ or flag says it is off, and keep the current flow.
    the full trail: the filing transaction, one transaction per status change, the content
    hash and `matches` (the database still agrees with what was anchored). Show a red
    "Record changed after anchoring" if `matches` is false. New anchors arrive live as
-   `chain_anchored` events.
+   `chain_anchored` events. On the Operator tab, a department table from
+   `GET /api/chain/departments` ("from the blockchain record").
 5. **Providers.** The existing providers panel now includes `voice: mazed` and
    `chain: fuji` when they are configured.
 

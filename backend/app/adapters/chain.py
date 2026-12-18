@@ -12,6 +12,11 @@ from ..config import settings
 ARTIFACT = Path(__file__).resolve().parents[3] / "chain" / "KaputtRegistry.json"
 EXPLORER = "https://testnet.snowtrace.io"
 RECEIPT_TIMEOUT_S = 90
+LOG_CHUNK = 2048  # the public Fuji RPC caps eth_getLogs at 2048 blocks
+
+
+def text32(raw: bytes) -> str:
+    return bytes(raw).rstrip(b"\0").decode()
 
 
 def b32(text: str) -> bytes:
@@ -23,11 +28,29 @@ class FakeChain:
     network = "fake"
     address = None
 
-    async def file_report(self, report_id, content_hash, category, department, geohash, status) -> str:
+    async def file_report(self, report_id, content_hash, category, department, geohash, status, at) -> str:
         return self._tx(f"file:{report_id}:{content_hash}")
 
-    async def set_status(self, report_id, status) -> str:
+    async def set_status(self, report_id, status, at) -> str:
         return self._tx(f"status:{report_id}:{status}")
+
+    async def read_events(self) -> list[dict]:
+        """The test ledger is the done jobs themselves."""
+        from .. import db
+
+        async with db.pool.connection() as conn:
+            rows = await (await conn.execute(
+                """select j.kind, j.report_id, j.status, j.at, r.department from chain_jobs j
+                   join reports r on r.id = j.report_id
+                   where j.state = 'done' and j.network = 'fake' order by j.id""")).fetchall()
+        out = []
+        for j in rows:
+            at = int(j["at"].timestamp()) if j["at"] else 0
+            if j["kind"] == "file":
+                out.append({"event": "filed", "id": j["report_id"], "department": j["department"] or "OPERATOR",
+                            "at": at})
+            out.append({"event": "status", "id": j["report_id"], "status": j["status"], "at": at})
+        return out
 
     async def read_hash(self, report_id) -> str | None:
         return None  # nothing to read: the stored hash stands in
@@ -55,15 +78,41 @@ class FujiChain:
             self.account = self.w3.eth.account.from_key(private_key or settings.fuji_private_key)
         self.sender = sender or self.account.address
         self._lock = asyncio.Lock()  # one transaction at a time keeps nonces in order
+        self._read_lock = asyncio.Lock()
+        self._events: list[dict] = []  # registry events read so far
+        self._cursor: int | None = None  # next block to read
 
-    async def file_report(self, report_id, content_hash, category, department, geohash, status) -> str:
+    async def file_report(self, report_id, content_hash, category, department, geohash, status, at) -> str:
         fn = self.contract.functions.fileReport(report_id, bytes.fromhex(content_hash.removeprefix("0x")),
                                                 b32(category), b32(department), geohash.encode()[:6].ljust(6, b"0"),
-                                                b32(status))
+                                                b32(status), at)
         return await self._send(fn)
 
-    async def set_status(self, report_id, status) -> str:
-        return await self._send(self.contract.functions.setStatus(report_id, b32(status)))
+    async def set_status(self, report_id, status, at) -> str:
+        return await self._send(self.contract.functions.setStatus(report_id, b32(status), at))
+
+    async def read_events(self) -> list[dict]:
+        """All registry events, read from the chain in chunks (public RPCs cap the block range)."""
+        async with self._read_lock:
+            latest = await asyncio.to_thread(lambda: self.w3.eth.block_number)
+            start = self._cursor if self._cursor is not None else settings.fuji_registry_block
+            while start <= latest:
+                end = min(start + LOG_CHUNK - 1, latest)
+                filed = await asyncio.to_thread(self.contract.events.ReportFiled().get_logs,
+                                                from_block=start, to_block=end)
+                changed = await asyncio.to_thread(self.contract.events.StatusChanged().get_logs,
+                                                  from_block=start, to_block=end)
+                logs = sorted([*filed, *changed], key=lambda l: (l.blockNumber, l.logIndex))
+                for l in logs:
+                    if l.event == "ReportFiled":
+                        self._events.append({"event": "filed", "id": l.args.id, "at": l.args.at,
+                                             "department": text32(l.args.department)})
+                    else:
+                        self._events.append({"event": "status", "id": l.args.id, "at": l.args.at,
+                                             "status": text32(l.args.status)})
+                start = end + 1
+            self._cursor = start
+            return list(self._events)
 
     async def read_hash(self, report_id) -> str | None:
         content_hash, _, filed_at, _ = await asyncio.to_thread(self.contract.functions.reports(report_id).call)

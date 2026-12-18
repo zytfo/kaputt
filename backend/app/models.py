@@ -278,3 +278,24 @@ class ChainTrail(BaseModel):
     filed: ChainTx | None
     statuses: list[ChainTx]
     pending: int
+
+
+class ChainDepartment(BaseModel):
+    department: str
+    name: str
+    reports: int
+    fixed: int
+    open: int
+    rejected: int
+    avg_days_to_fix: float | None
+    median_days_to_fix: float | None
+    oldest_open_days: float | None
+
+
+class ChainStats(BaseModel):
+    network: Literal["fuji", "fake"]
+    contract_address: str | None
+    contract_url: str | None
+    events: int
+    as_of: datetime
+    departments: list[ChainDepartment]

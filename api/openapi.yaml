@@ -92,6 +92,29 @@ paths:
               schema: { $ref: "#/components/schemas/ChainTrail" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /api/chain/departments:
+    get:
+      tags: [citizen, admin]
+      operationId: chainDepartmentStats
+      summary: How fast each department fixes things, computed from the public registry alone
+      description: |
+        Built only from `ReportFiled` and `StatusChanged` events of the `KaputtRegistry`
+        contract, so anyone can repeat it from the chain. A report counts as fixed at its first
+        `resolved` or `verified` (reopened ones are open again); days are measured from filing,
+        using the agent's clock (the demo's virtual date). Department is the one at filing.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChainStats" }
+        "503":
+          description: The registry could not be read
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { detail: "could not read the registry", code: chain_unavailable }
+
   /api/reports/preview:
     post:
       tags: [citizen]
@@ -1432,6 +1455,31 @@ components:
               properties:
                 state: { type: string, enum: [none, pending, returned, confirmed] }
                 note: { type: [string, "null"] }
+
+    ChainStats:
+      type: object
+      required: [network, contract_address, contract_url, events, as_of, departments]
+      properties:
+        network: { type: string, enum: [fuji, fake] }
+        contract_address: { type: [string, "null"] }
+        contract_url: { type: [string, "null"] }
+        events: { type: integer, description: Registry events read }
+        as_of: { type: string, format: date-time }
+        departments:
+          type: array
+          items:
+            type: object
+            required: [department, name, reports, fixed, open, rejected, avg_days_to_fix, median_days_to_fix, oldest_open_days]
+            properties:
+              department: { type: string, example: MA28 }
+              name: { type: string, example: MA 28 · Roads }
+              reports: { type: integer }
+              fixed: { type: integer }
+              open: { type: integer }
+              rejected: { type: integer }
+              avg_days_to_fix: { type: [number, "null"], example: 9.2 }
+              median_days_to_fix: { type: [number, "null"] }
+              oldest_open_days: { type: [number, "null"], description: Age of the oldest open report }
 
     ChainTx:
       type: object

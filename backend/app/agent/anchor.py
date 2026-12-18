@@ -63,8 +63,8 @@ async def content_hash(conn, report_id: int) -> str:
 async def _backfill(conn) -> None:
     """Reports created before the registry (or the trigger) get a filing with their current status."""
     await conn.execute(
-        """insert into chain_jobs (report_id, kind, status)
-           select id, 'file', status from reports r
+        """insert into chain_jobs (report_id, kind, status, at)
+           select id, 'file', status, updated_at from reports r
            where not exists (select 1 from chain_jobs j where j.report_id = r.id and j.kind = 'file')""")
 
 
@@ -108,12 +108,13 @@ async def run_once(ignore_backoff: bool = False) -> int:
                 r = await (await conn.execute(
                     """select category, department, ST_Y(location::geometry) as lat, ST_X(location::geometry) as lng
                        from reports where id = %s""", (rid,))).fetchone()
+        at = int((job["at"] or job["created_at"]).timestamp())
         try:  # no connection held while waiting for the chain
             if job["kind"] == "file":
                 tx = await chain.file_report(rid, h, r["category"] or "other", r["department"] or "OPERATOR",
-                                             geohash(r["lat"], r["lng"]), job["status"])
+                                             geohash(r["lat"], r["lng"]), job["status"], at)
             else:
-                tx = await chain.set_status(rid, job["status"])
+                tx = await chain.set_status(rid, job["status"], at)
         except Exception as e:
             blocked.add(rid)
             await _failed(job, e)

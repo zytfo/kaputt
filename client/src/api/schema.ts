@@ -29,6 +29,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/chain/departments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How fast each department fixes things, computed from the public registry alone
+         * @description Built only from `ReportFiled` and `StatusChanged` events of the `KaputtRegistry`
+         *     contract, so anyone can repeat it from the chain. A report counts as fixed at its first
+         *     `resolved` or `verified` (reopened ones are open again); days are measured from filing,
+         *     using the agent's clock (the demo's virtual date). Department is the one at filing.
+         */
+        get: operations["chainDepartmentStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/reports/preview": {
         parameters: {
             query?: never;
@@ -920,6 +943,31 @@ export interface components {
                 note: string | null;
             };
         };
+        ChainStats: {
+            /** @enum {string} */
+            network: "fuji" | "fake";
+            contract_address: string | null;
+            contract_url: string | null;
+            /** @description Registry events read */
+            events: number;
+            /** Format: date-time */
+            as_of: string;
+            departments: {
+                /** @example MA28 */
+                department: string;
+                /** @example MA 28 · Roads */
+                name: string;
+                reports: number;
+                fixed: number;
+                open: number;
+                rejected: number;
+                /** @example 9.2 */
+                avg_days_to_fix: number | null;
+                median_days_to_fix: number | null;
+                /** @description Age of the oldest open report */
+                oldest_open_days: number | null;
+            }[];
+        };
         ChainTx: {
             /** @enum {string} */
             kind: "file" | "status";
@@ -1143,6 +1191,41 @@ export interface operations {
                 };
             };
             404: components["responses"]["NotFound"];
+        };
+    };
+    chainDepartmentStats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainStats"];
+                };
+            };
+            /** @description The registry could not be read */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "detail": "could not read the registry",
+                     *       "code": "chain_unavailable"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     previewReport: {

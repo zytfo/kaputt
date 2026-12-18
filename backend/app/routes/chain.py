@@ -4,7 +4,7 @@ from .. import db
 from ..adapters.chain import FakeChain, address_url, get_chain
 from ..agent import anchor
 from ..errors import ApiError
-from ..models import ChainTrail, ChainTx
+from ..models import ChainDepartment, ChainStats, ChainTrail, ChainTx
 
 router = APIRouter(prefix="/api")
 
@@ -38,3 +38,25 @@ async def chain_trail(report_id: int):
                       filed=tx(filed) if filed else None,
                       statuses=[tx(j) for j in done if j["kind"] == "status"],
                       pending=sum(j["state"] == "pending" for j in jobs))
+
+
+@router.get("/chain/departments", response_model=ChainStats)
+async def department_stats():
+    """Public: how fast each department fixes things, from registry events only."""
+    from .. import clock
+    from ..agent import chain_stats
+    from ..agent.route import DEPARTMENT_LABEL
+
+    chain = get_chain()
+    try:
+        evs = await chain.read_events()
+    except Exception as e:
+        raise ApiError(503, "chain_unavailable", f"could not read the registry: {e}"[:200])
+    now = await clock.now()
+    rows = chain_stats.compute(evs, now=int(now.timestamp()))
+    real = not isinstance(chain, FakeChain)
+    address = chain.address if real else None
+    return ChainStats(network=chain.network, contract_address=address, contract_url=address_url(address),
+                      events=len(evs), as_of=now,
+                      departments=[ChainDepartment(**r, name=DEPARTMENT_LABEL.get(r["department"], r["department"]))
+                                   for r in rows])
