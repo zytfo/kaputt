@@ -71,6 +71,8 @@ For a worker submission, AI can flag mismatches or unclear images. Any subscribe
 
 Longer term, let people browse their completed improvements and credit both the reporter and worker once per verified outcome. Volunteer work needs explicit eligibility, appropriate location visibility and a return path to the responsible organization. Keep hazardous and restricted repairs with qualified staff.
 
+In a read-only comparison, drag anywhere on the photo or scroll horizontally to move the divider. Swipe up to go back. When reviewing or sending proof, drag the handle to compare and swipe elsewhere to make a decision.
+
 ## Team boundaries
 
 - **Client team** owns both mobile roles, shared camera and gestures in `field/`, and screens in `src/pages/`. Reporters and the device demo refresh visible screens every 2.5 seconds.
@@ -122,6 +124,7 @@ KAPUTT_URL=http://localhost:5173 node tests/fullscreen.cjs
 KAPUTT_URL=http://localhost:5173 node tests/voice.cjs
 KAPUTT_URL=http://localhost:5173 node tests/camera.cjs
 KAPUTT_URL=http://localhost:5173 node tests/chain.cjs
+KAPUTT_URL=http://localhost:5173 node tests/compare.cjs
 ```
 
 The chain check intercepts registry and stream traffic and also runs with `CHANNEL=firefox`. The first test uses a fresh browser context and fails on unexpected API calls. The second requires a backend with reports and permits only public reads. The third intercepts API calls and tests preview, location recovery, manual pins and explicit submission. The voice check uses the Vite dev server, simulated media, an intercepted session API and simulated LiveKit transport. Run it with `CHANNEL=firefox` after installing Playwright Firefox to cover both permission failures in Firefox. Set `CHANNEL=chrome` for installed Chrome and `SHOTS` for an optional screenshot directory.

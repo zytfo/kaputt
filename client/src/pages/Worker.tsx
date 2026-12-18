@@ -157,7 +157,7 @@ export default function Worker() {
   if (compare && detail?.photo_after_url && detail.photo_before_url)
     return (
       <Deck moves={{ up: ['Reports', back] }}>
-        <Pair job={{ ...current, ...detail }} after={detail.photo_after_url} />
+        <Pair readOnly job={{ ...current, ...detail }} after={detail.photo_after_url} />
         <header>
           <Tool icon="back" label="Back to report" action={() => setCompare(false)} />
         </header>

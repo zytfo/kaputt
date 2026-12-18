@@ -249,7 +249,7 @@ export default function WorkerJobs() {
           up: proof ? undefined : ['Queue', queue],
         }}
       >
-        <Pair key={draft?.attempt || r.id} job={r} after={proof ? src : after!} />
+        <Pair key={draft?.attempt || r.id} readOnly={!proof} job={r} after={proof ? src : after!} />
         <header>
           <Tool icon="back" label="Back to job" action={() => job(r.id)} />
         </header>

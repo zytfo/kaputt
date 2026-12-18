@@ -116,7 +116,7 @@ export default function ConfirmFix() {
           right: pending ? ['Confirm', confirm] : undefined,
         }}
       >
-        <Pair job={r} after={after} />
+        <Pair readOnly={!pending} job={r} after={after} />
         <header>
           <Tool icon="back" label="Back to report" action={back} />
         </header>

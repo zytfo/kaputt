@@ -287,36 +287,104 @@ export function Tile({ job, open }: { job: Job; open: () => void }) {
     </button>
   )
 }
-export function Pair({ job, after }: { job: Job; after: string }) {
+const clampSplit = (value: number) => Math.max(0, Math.min(100, value))
+
+export function Pair({
+  job,
+  after,
+  readOnly = false,
+}: {
+  job: Job
+  after: string
+  readOnly?: boolean
+}) {
   const [pos, set] = useState(50)
+  const frame = useRef<HTMLDivElement>(null)
+  const drag = useRef<{
+    id: number
+    x: number
+    y: number
+    start: number
+    horizontal: boolean
+  } | null>(null)
+  const before = job.photo_before_url
+
+  useEffect(() => {
+    const el = frame.current
+    if (!el || !before) return
+    const wheel = (e: WheelEvent) => {
+      if (e.ctrlKey || Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return
+      e.preventDefault()
+      const width = el.clientWidth
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? width : 1
+      set((value) => clampSplit(value - (100 * e.deltaX * unit) / width))
+    }
+    el.addEventListener('wheel', wheel, { passive: false })
+    return () => el.removeEventListener('wheel', wheel)
+  }, [before])
+
+  function down(e: PointerEvent<HTMLDivElement>) {
+    if (!before || !e.isPrimary || e.button !== 0) return
+    const handle = !!(e.target as Element).closest('[data-own]')
+    // In a proof or review the rest of the photo belongs to the decision deck.
+    if (!handle && !readOnly) return
+    drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, start: pos, horizontal: handle }
+    e.currentTarget.setPointerCapture(e.pointerId)
+  }
+
+  function move(e: PointerEvent<HTMLDivElement>) {
+    const d = drag.current
+    if (!d || e.pointerId !== d.id) return
+    const dx = e.clientX - d.x
+    if (!d.horizontal) {
+      const dy = e.clientY - d.y
+      if (Math.hypot(dx, dy) < 9) return
+      if (Math.abs(dy) > Math.abs(dx)) {
+        drag.current = null
+        return // Allow an upward swipe to leave the read-only comparison.
+      }
+      d.horizontal = true
+    }
+    e.stopPropagation()
+    set(clampSplit(d.start + (100 * dx) / e.currentTarget.clientWidth))
+  }
+
+  function finish(e: PointerEvent<HTMLDivElement>) {
+    if (drag.current?.id === e.pointerId) drag.current = null
+  }
+
   return (
-    <>
+    <div
+      className="comparison"
+      ref={frame}
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={finish}
+      onPointerCancel={finish}
+      onLostPointerCapture={finish}
+    >
       <Photo src={after} />
-      {job.photo_before_url && (
+      {before && (
         <>
           <div className="before" style={{ clipPath: 'inset(0 ' + (100 - pos) + '% 0 0)' }}>
-            <Photo src={job.photo_before_url} />
+            <Photo src={before} />
           </div>
-          <div className="seam" style={{ left: pos + '%' }} data-own>
+          <div className="seam" style={{ left: pos + '%' }} />
+          <div
+            className="splitHandle"
+            style={{ left: 'clamp(24px, ' + pos + '%, 100% - 24px)' }}
+            data-own
+          >
             <span>
               <Icon id="compare" />
             </span>
+            {/* Native range semantics and keyboard support, with a single pointer handler above. */}
             <input
               aria-label="Compare photos"
               type="range"
-              min={3}
-              max={97}
-              value={pos}
+              value={Math.round(pos)}
               onKeyDown={(e) => e.stopPropagation()}
               onChange={(e) => set(+e.target.value)}
-              onPointerDown={(e) => {
-                e.preventDefault()
-                e.currentTarget.setPointerCapture(e.pointerId)
-              }}
-              onPointerMove={(e) => {
-                if (e.currentTarget.hasPointerCapture(e.pointerId))
-                  set(Math.min(97, Math.max(3, (100 * e.clientX) / innerWidth)))
-              }}
             />
           </div>
         </>
@@ -332,7 +400,7 @@ export function Pair({ job, after }: { job: Job; after: string }) {
         <br />
         {team(job.department)}
       </div>
-    </>
+    </div>
   )
 }
 export function Actions({
