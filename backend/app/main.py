@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from . import db, errors
+from . import db, errors, providers
 from .config import settings
 from .routes import admin, reports
 from .spa import SpaStaticFiles, dist_dir
@@ -32,7 +32,7 @@ app.add_middleware(
 
 @app.get("/api/health")
 async def health():
-    return {"ok": True}
+    return {"ok": True, "providers": providers.state()}
 
 
 app.include_router(admin.router)
