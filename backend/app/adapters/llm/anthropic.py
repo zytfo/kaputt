@@ -11,7 +11,7 @@ class AnthropicProvider:
     name = "anthropic"
 
     def __init__(self, api_key: str, vision_model: str, text_model: str):
-        self.client = AsyncAnthropic(api_key=api_key, timeout=60, max_retries=1)
+        self.client = AsyncAnthropic(api_key=api_key, timeout=30, max_retries=0)
         self.vision_model, self.text_model = vision_model, text_model
 
     async def complete_json(

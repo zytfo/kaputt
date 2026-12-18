@@ -36,9 +36,12 @@ async def queue(department: DepartmentCode | None = None,
 
 @router.post("/reports/{report_id}/status", response_model=ReportDetail)
 async def set_status(report_id: int, body: SetStatusIn):
+    explanation = None
+    if body.status == "rejected" and body.reason and body.reason.strip():
+        explanation = await report_status.explain_rejection(body.reason)  # before taking a connection
     async with db.pool.connection() as conn:
         async with conn.transaction():
-            await report_status.change(conn, report_id, body.status, "department", body.reason)
+            await report_status.change(conn, report_id, body.status, "department", body.reason, explanation)
         return await repo.get_detail(conn, report_id)
 
 

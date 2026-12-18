@@ -13,7 +13,7 @@ class OpenAICompatProvider:
     def __init__(self, name: str, api_key: str, vision_model: str, text_model: str,
                  base_url: str | None = None):
         self.name = name
-        self.client = AsyncOpenAI(api_key=api_key, base_url=base_url, timeout=60, max_retries=1)
+        self.client = AsyncOpenAI(api_key=api_key, base_url=base_url, timeout=30, max_retries=0)
         self.vision_model, self.text_model = vision_model, text_model
 
     async def complete_json(

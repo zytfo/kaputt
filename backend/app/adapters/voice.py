@@ -23,10 +23,9 @@ class FakeVoice:
         async with db.pool.connection() as conn:
             r = await (await conn.execute(
                 "select department, title, address, status from reports where id = %s", (report_id,))).fetchone()
-            dept = (r["department"] or "").replace("MA", "MA ")
+            dept = "the operator" if r["department"] in (None, "OPERATOR") else r["department"].replace("MA", "MA ")
             await events.write(conn, report_id, "call_started", "agent",
-                               f"Calling {dept} {'at ' + to if to else ''} about report {report_id}".replace("  ", " "),
-                               {"call_id": call_id, "to": to})
+                               f"Calling {dept} about report {report_id}", {"call_id": call_id})
             now = await clock.now()
             promised = (now + timedelta(days=CALL_FOLLOW_UP_DAYS)).date()
             outcome = f"Crew will come within {CALL_FOLLOW_UP_DAYS} days"

@@ -263,7 +263,8 @@ paths:
       description: |
         Allowed transitions:
         routed → in_progress | resolved | rejected;
-        in_progress → resolved | rejected.
+        in_progress → resolved | rejected;
+        resolved → in_progress (reopen: the agent starts chasing the department again).
         `reason` is required for `rejected`.
       parameters:
         - $ref: "#/components/parameters/ReportId"
@@ -653,12 +654,18 @@ paths:
           content:
             text/event-stream:
               schema: { type: string }
+        "503":
+          description: Too many live connections; retry shortly
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { detail: "too many live connections; try again shortly", code: "too_many_streams" }
 
   /api/health:
     get:
       tags: [shared]
       operationId: health
-      summary: Liveness and active providers
+      summary: Liveness
       responses:
         "200":
           description: OK

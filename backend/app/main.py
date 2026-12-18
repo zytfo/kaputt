@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from . import db, errors
+from .errors import ApiError
 from .config import settings
 from .agent import follow_up
 from .routes import admin, events, reports
@@ -47,6 +48,11 @@ async def health():
 app.include_router(admin.router)
 app.include_router(reports.router)
 app.include_router(events.router)
+
+
+@app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
+async def unknown_api(path: str):
+    raise ApiError(404, "not_found", f"no such endpoint: /api/{path}")
 
 settings.uploads_dir.mkdir(parents=True, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=settings.uploads_dir), name="uploads")

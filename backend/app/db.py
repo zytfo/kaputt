@@ -5,7 +5,8 @@ from psycopg_pool import AsyncConnectionPool
 from .config import BACKEND_DIR, settings
 
 pool = AsyncConnectionPool(
-    settings.database_url, open=False, kwargs={"row_factory": dict_row, "autocommit": True}
+    settings.database_url, open=False, min_size=2, max_size=20, timeout=10,
+    kwargs={"row_factory": dict_row, "autocommit": True},
 )
 
 DATA_TABLES = ["report_events", "calls", "report_subscribers", "reports"]
@@ -22,3 +23,6 @@ async def reset_data(conn: AsyncConnection) -> None:
     await conn.execute(f"truncate {', '.join(DATA_TABLES)} restart identity cascade")
     await conn.execute("update app_clock set offset_days = 0")
     await conn.execute("update departments set phone = null")
+    from . import clock
+
+    clock.forget()

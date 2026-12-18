@@ -1,17 +1,20 @@
 """LLM access for the agent. Agent code calls `vision()` / `text()` and never imports a provider."""
 
+import asyncio
 import logging
 from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
 from ...config import settings
+from ...images import for_llm
 from ...models import ProviderSlot
 from .base import LlmError, LlmProvider
 from .fake import FakeProvider
 
 log = logging.getLogger(__name__)
 KNOWN = ["anthropic", "grok", "openai", "fake"]
+CALL_TIMEOUT_S = 30.0  # one model call; a hanging provider is cut off and the next one tried
 
 
 class LlmUnavailable(Exception):
@@ -28,6 +31,8 @@ class LlmRouter:
 
     async def complete_json(self, *, system: str, user: str, images: list[bytes],
                             schema: type[BaseModel]) -> Any:
+        images = [await asyncio.to_thread(for_llm, img) for img in images]
+
         async def call(p: LlmProvider):
             raw = await p.complete_json(system=system, user=user, images=images, schema=schema)
             return schema.model_validate(raw)
@@ -43,9 +48,13 @@ class LlmRouter:
             kind = "error"
             for _ in range(2):
                 try:
-                    return await call(self.providers[name])
+                    return await asyncio.wait_for(call(self.providers[name]), CALL_TIMEOUT_S)
                 except ValidationError:
                     kind = "validation"
+                except asyncio.TimeoutError:
+                    kind = "timeout"
+                    log.warning("llm provider %s timed out", name)
+                    break  # do not wait twice on a hanging provider
                 except Exception as e:  # provider/network/refusal: try again, then fall back
                     kind = "error"
                     log.warning("llm provider %s failed: %s", name, e)

@@ -117,7 +117,8 @@ export interface paths {
          * Department action (In progress / Resolved / Reject)
          * @description Allowed transitions:
          *     routed → in_progress | resolved | rejected;
-         *     in_progress → resolved | rejected.
+         *     in_progress → resolved | rejected;
+         *     resolved → in_progress (reopen: the agent starts chasing the department again).
          *     `reason` is required for `rejected`.
          */
         post: operations["adminSetStatus"];
@@ -401,7 +402,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Liveness and active providers */
+        /** Liveness */
         get: operations["health"];
         put?: never;
         post?: never;
@@ -1516,6 +1517,21 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": string;
+                };
+            };
+            /** @description Too many live connections; retry shortly */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "detail": "too many live connections; try again shortly",
+                     *       "code": "too_many_streams"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
                 };
             };
         };
