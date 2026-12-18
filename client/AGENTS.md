@@ -18,6 +18,14 @@ Own both mobile experiences in `client/` — reporter and worker. The separate g
 
 ## Respect data and role boundaries
 
+| Role | Responsibility |
+|---|---|
+| Reporter | File and track reports. In the live app, supply an after-photo for AI verification. In the device demo, compare the worker’s proof and confirm or request another attempt. |
+| Worker | Browse live reports. In the device demo, claim a job, perform the repair and send an after-photo. Skipping a job leaves it available. |
+| Government staff | Use the [admin console](../admin/AGENTS.md) to monitor, route, escalate and record department responses. Require explicit assignment and proof records before showing who took a job or submitted evidence. |
+
+Keep the distinction visible in both mobile experiences. Show `resolved` as awaiting verification and reserve **Done** for `verified`. A returned repair stays on the same report in `in_progress`. Only a department can decline a report with a reason.
+
 - `/`, `/reports`, `/reports/:id` and `/reports/:id/confirm` are the live reporter routes. Use `getCitizenId()` from `src/citizen.ts` as `citizen_id`. Show `SubmitResult.message` verbatim and prioritize `emergency`. Open the returned ID on both creation and merge.
 - Keep rear-camera capture via `<input type="file" accept="image/*" capture="environment">`, library selection, and a fallback for unavailable live video. Use `navigator.geolocation` with manual pin correction. Use HTTPS on phones.
 - `/worker` is read-only. Use the public map, detail and event stream. Never use an admin token, admin routes or citizen verification to perform worker actions. Public visibility alone does not authorize work.
