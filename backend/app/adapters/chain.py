@@ -12,7 +12,7 @@ from ..config import settings
 ARTIFACT = Path(__file__).resolve().parents[3] / "chain" / "KaputtRegistry.json"
 EXPLORER = "https://testnet.snowtrace.io"
 RECEIPT_TIMEOUT_S = 90
-LOG_CHUNK = 2048  # the public Fuji RPC caps eth_getLogs at 2048 blocks
+LOG_CHUNK = 100  # the public Fuji RPC caps eth_getLogs at 100 blocks per request
 
 
 def text32(raw: bytes) -> str:
@@ -98,11 +98,10 @@ class FujiChain:
             start = self._cursor if self._cursor is not None else settings.fuji_registry_block
             while start <= latest:
                 end = min(start + LOG_CHUNK - 1, latest)
-                filed = await asyncio.to_thread(self.contract.events.ReportFiled().get_logs,
-                                                from_block=start, to_block=end)
-                changed = await asyncio.to_thread(self.contract.events.StatusChanged().get_logs,
-                                                  from_block=start, to_block=end)
-                logs = sorted([*filed, *changed], key=lambda l: (l.blockNumber, l.logIndex))
+                raw = await asyncio.to_thread(self.w3.eth.get_logs, {
+                    "address": self.address, "fromBlock": start, "toBlock": end})  # both events, one request
+                logs = [self._decode(r) for r in sorted(raw, key=lambda r: (r["blockNumber"], r["logIndex"]))]
+                logs = [l for l in logs if l is not None]
                 for l in logs:
                     if l.event == "ReportFiled":
                         self._events.append({"event": "filed", "id": l.args.id, "at": l.args.at,
@@ -120,6 +119,14 @@ class FujiChain:
 
     def tx_url(self, tx_hash: str) -> str:
         return f"{EXPLORER}/tx/{tx_hash}"
+
+    def _decode(self, raw):
+        for ev in (self.contract.events.ReportFiled(), self.contract.events.StatusChanged()):
+            try:
+                return ev.process_log(raw)
+            except Exception:
+                continue
+        return None
 
     async def _send(self, fn) -> str:
         async with self._lock:
