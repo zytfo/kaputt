@@ -1,0 +1,40 @@
+# Deploys client/ and admin/ to Vercel on every push to main, whoever wrote the commit.
+# (Vercel's own GitHub integration only builds commits by team members on the Hobby plan.)
+# Needs: secret VERCEL_TOKEN; variables VERCEL_ORG_ID, VERCEL_PROJECT_ID_CLIENT, VERCEL_PROJECT_ID_ADMIN.
+name: Deploy to Vercel
+
+on:
+  push:
+    branches: [main]
+    paths: ["client/**", "admin/**", "api/openapi.yaml", ".github/workflows/deploy.yml"]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [client, admin]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-${{ matrix.app }}
+      cancel-in-progress: true
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ matrix.app == 'client' && vars.VERCEL_PROJECT_ID_CLIENT || vars.VERCEL_PROJECT_ID_ADMIN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install Vercel CLI
+        run: npm install -g vercel@54.21.1
+      - name: Pull project settings
+        run: vercel pull --yes --environment=production
+      - name: Build
+        run: vercel build --prod
+      - name: Deploy
+        run: |
+          url=$(vercel deploy --prebuilt --prod)
+          echo "Deployed ${{ matrix.app }} at $GITHUB_SHA: $url" >> "$GITHUB_STEP_SUMMARY"
