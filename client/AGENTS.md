@@ -1,23 +1,41 @@
-# client/ — agent instructions
+# Kaputt client instructions
 
-Owner: client dev. Citizen PWA, mobile-first. Read `../SPEC.md` (§8 use cases, §10 screens)
-and `../api/openapi.yaml` (tag `citizen`) first.
+Own both mobile experiences in `client/` — reporter and worker. The separate government monitoring and department console belongs to `admin/`. Keep client changes in this folder.
 
-## Commands
-```bash
-npm i
-npm run mock     # Prism mock of the contract on :8000 (use until the backend is up)
-npm run dev      # http://localhost:5173, proxies /api and /uploads to :8000
-npm run types    # regenerate src/api/schema.ts after the contract changes
-npm run build    # production build into dist/ (served by the backend at /)
+## Read before editing
+
+1. Read the [repo instructions](../AGENTS.md), [shared spec](../SPEC.md) (especially §§2, 8, 10–12) and [API contract](../api/openapi.yaml) (citizen and shared operations).
+2. Read [FIELD.md](FIELD.md) for the intended interaction design, routes, demo and integration boundaries.
+3. The shared spec describes the existing citizen verification flow. The worker-proof flow is a proposed extension demonstrated locally. Follow OpenAPI for live calls. Never treat a proposed endpoint in FIELD.md as deployed.
+
+## Preserve the interaction design
+
+- Start with a fullscreen camera or photo. Keep the issue, place and recipient legible over the image. Tap the title to edit. Avoid redundant controls, permanent instructions and mandatory category or department forms.
+- Reuse `field/Camera.tsx`, `field/UI.tsx` and `field/style.css`. Use monochrome icons, large touch targets, accessible labels, keyboard and tap alternatives, and reduced motion.
+- On a draft, left cycles suggestions when available, right sends, down retakes and up opens the album. Drag the opaque photo with the finger. Keep the caption anchored. Only a canceled drag should spring back. Preserve the draft on failure.
+- After sending, show the returned report fullscreen with a large centered status icon. Horizontal swipes now browse reports. Up opens the album and down returns to capture. Keep timestamps, tight square-corner tiles and six items per phone page or eight on wider screens.
+- In the worker demo, left skips locally and right takes an open job. On the proof draft, left retakes and right sends. In reporter review, left requests another attempt and right confirms. Keep navigation separate from decisions. A drag starting on the comparison handle must never submit anything.
+
+## Respect data and role boundaries
+
+- `/`, `/reports`, `/reports/:id` and `/reports/:id/confirm` are the live reporter routes. Use `getCitizenId()` from `src/citizen.ts` as `citizen_id`. Show `SubmitResult.message` verbatim and prioritize `emergency`. Open the returned ID on both creation and merge.
+- Keep rear-camera capture via `<input type="file" accept="image/*" capture="environment">`, library selection, and a fallback for unavailable live video. Use `navigator.geolocation` with manual pin correction. Use HTTPS on phones.
+- `/worker` is read-only. Use the public map, detail and event stream. Never use an admin token, admin routes or citizen verification to perform worker actions. Public visibility alone does not authorize work.
+- Preserve `?demo=1` across demo navigation. Use `src/api/demo.ts` and IndexedDB for staged jobs. Keep demo records, claims, proof and review decisions off the live API. Keep the current live citizen photo verification flow intact.
+- Call the backend through `api()` or `subscribeEvents()` in `src/api/client.ts`. Use relative URLs and generated types from `src/api/schema.ts`. Keep proposed types separate. Never hand-edit generated files, change the shared contract from this folder or hard-code a deployment host.
+- Coordinate additive contract changes with the team. Regenerate types once agreed, then connect the corresponding live actions. Keep UI copy and code in English.
+
+## Run and check
+
+Run from `client/`.
+
+```sh
+npm ci
+npm run dev       # Vite on :5173. Set BACKEND_URL in the shell for the shared backend.
+npm run mock      # Optional Prism server on :8000 for contract examples
+npm run types     # After an agreed OpenAPI update
+npm run lint
+npm run build     # FastAPI serves client/dist at /
 ```
 
-## Rules
-- Call the API only through `api()` / `subscribeEvents()` in `src/api/client.ts`, with types
-  from `src/api/schema.ts`. Never hard-code a host: always relative URLs (`/api/...`).
-- `getCitizenId()` in `src/citizen.ts` is the citizen's identity; send it as `citizen_id`.
-- Screens: Report (`/`), My reports (`/reports`), Confirm fix (`/reports/:id/confirm`).
-- Camera: `<input type="file" accept="image/*" capture="environment">`. GPS:
-  `navigator.geolocation` (needs HTTPS on phones; use the ngrok URL there).
-- Show `SubmitResult.message` as-is; show `emergency` prominently when present.
-- Do not edit `src/api/schema.ts` by hand, files outside `client/`, or the contract.
+For interaction changes run the [browser checks](FIELD.md#checks). Verify the live worker makes only public reads and the demo completes a return, retry and confirmation with no backend calls. Run write tests against isolated data.
