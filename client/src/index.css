@@ -122,3 +122,17 @@ summary {
   width: 18px;
   height: 18px;
 }
+
+.reusePin {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.reusePin input[type='checkbox'] {
+  margin: 0;
+  width: 20px;
+  height: 20px;
+  accent-color: white;
+}

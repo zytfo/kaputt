@@ -107,14 +107,15 @@ async function run() {
     await p.evaluate(() => {
       navigator.geolocation.getCurrentPosition = (ok, fail, options) => {
         window.precise = options.enableHighAccuracy
+        window.gpsTimeout = options.timeout
         window.deliverFix = () => ok({ coords: { latitude: 50, longitude: 10, accuracy: 5 } })
         window.failFix = () => fail({ code: 3 })
       }
     })
     await upload()
     await btn(p, 'Add a note').waitFor()
-    await p.evaluate(() => window.failFix())
     assert.equal(await p.evaluate(() => window.precise), false)
+    assert.equal(await p.evaluate(() => window.gpsTimeout), 30000)
     await p.evaluate(() => window.failFix())
     await btn(p, 'Send report').tap()
     await p.getByText('Location timed out.', { exact: false }).waitFor()
@@ -127,11 +128,37 @@ async function run() {
       Math.abs(lat - 48.208) < 0.0005 && Math.abs(lng - 16.372) < 0.0005,
       'Visible map must be centered on Vienna',
     )
+    await btn(p, 'Use my location').tap()
+    await p.evaluate(() => window.failFix())
+    assert.equal(Number(await p.getByLabel('Latitude').inputValue()), lat)
+    await btn(p, 'Use my location').tap()
     await p.getByLabel('Latitude').fill('48.4')
     await p.getByLabel('Longitude').fill('16.1')
+    await p.getByLabel('Reuse this pin in this tab').check()
     await btn(p, 'Use location').tap()
     await p.evaluate(() => window.deliverFix())
-    await p.getByText('48.4000, 16.1000', { exact: false }).waitFor()
+    const savedPin = p.getByText('Saved pin · 48.4000, 16.1000', { exact: false })
+    await savedPin.waitFor()
+    await p.reload()
+    await p.evaluate(() => {
+      window.calls = 0
+      navigator.geolocation.getCurrentPosition = (ok, fail, opts) => {
+        window.calls++
+        ok({
+          coords: { latitude: 48.22, longitude: 16.31, accuracy: opts.enableHighAccuracy ? 8 : 500 },
+        })
+      }
+    })
+    await upload()
+    await savedPin.waitFor()
+    assert.equal(await p.evaluate(() => window.calls), 0)
+    await savedPin.tap()
+    await p.getByLabel('Reuse this pin in this tab').uncheck()
+    await btn(p, 'Use location').tap()
+    await btn(p, 'Retake').tap()
+    await upload()
+    await p.getByText('48.2200, 16.3100', { exact: false }).waitFor()
+    assert.equal(await p.evaluate(() => window.calls), 2)
     assert.equal(previews.length, count)
     assert.equal(reports.length, 1)
     assert.deepEqual(errors, [])

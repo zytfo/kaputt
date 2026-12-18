@@ -1,6 +1,37 @@
 import { useEffect, useRef, useState } from 'react'
 
 export type Point = { lat: number; lng: number }
+
+// Only a pin explicitly confirmed in this local test tab may replace GPS.
+// Do not persist coordinates in localStorage or send them during preview.
+const pinKey = 'kaputt.localPin'
+export const localPinEnabled = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+export function tabPin(): Point | undefined {
+  if (!localPinEnabled) return
+  try {
+    const p = JSON.parse(sessionStorage.getItem(pinKey) || 'null')
+    if (
+      Number.isFinite(p?.lat) &&
+      Math.abs(p.lat) <= 90 &&
+      Number.isFinite(p?.lng) &&
+      Math.abs(p.lng) <= 180
+    )
+      return { lat: p.lat, lng: p.lng }
+  } catch {
+    /* Storage can be disabled in embedded browsers. */
+  }
+}
+
+export function rememberPin(pin?: Point) {
+  if (!localPinEnabled) return
+  try {
+    if (pin) sessionStorage.setItem(pinKey, JSON.stringify(pin))
+    else sessionStorage.removeItem(pinKey)
+  } catch {
+    /* The current draft still works without storage. */
+  }
+}
+
 export function useLocationFix() {
   const [point, setPoint] = useState<Point>()
   const [accuracy, setAccuracy] = useState(0)
@@ -28,7 +59,7 @@ export function useLocationFix() {
 
   // Run synchronously on file selection, shutter or explicit retry. A late
   // position must never override a manually confirmed pin or a newer draft.
-  function locate() {
+  function locate(onFound?: () => void) {
     const id = ++request.current
     setFinding(true)
     setProblem('')
@@ -48,26 +79,37 @@ export function useLocationFix() {
             if (request.current !== id) return
             setPoint({ lat: coords.latitude, lng: coords.longitude })
             setAccuracy(coords.accuracy)
+            onFound?.()
+            // Keep an approximate fix available during refinement. A pin tap cancels both.
+            if (!precise && coords.accuracy > 100) return requestFix(true)
             setFinding(false)
           },
           ({ code }) => {
             if (request.current !== id) return
+            if (precise) {
+              setFinding(false)
+              return
+            }
             if (code === 1) return fail(blocked)
-            // Embedded browsers may have network location but no GPS fix.
-            if (precise) return requestFix(false)
             fail(code === 3 ? 'Location timed out.' : 'Location unavailable.')
           },
           {
             enableHighAccuracy: precise,
-            maximumAge: precise ? 30000 : 120000,
-            timeout: precise ? 6000 : 5000,
+            maximumAge: precise ? 0 : 30000,
+            // A cold start in a webview can exceed several short attempts.
+            timeout: precise ? 12000 : 30000,
           },
         )
       } catch {
         fail(blocked)
       }
     }
-    requestFix(true)
+    requestFix(false)
   }
-  return { point, accuracy, finding, problem, pick, locate, stopFinding }
+  function start() {
+    const pin = tabPin()
+    if (pin) pick(pin)
+    else locate()
+  }
+  return { point, accuracy, finding, problem, pick, locate, stopFinding, start }
 }

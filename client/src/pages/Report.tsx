@@ -7,7 +7,7 @@ import { Deck, Icon, Photo, Sheet, Tool } from '../../field/UI'
 import { team, usePhoto } from '../../field/helpers'
 import { MapContainer, TileLayer, CircleMarker, useMapEvents } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
-import { useLocationFix, type Point } from './useLocationFix'
+import { useLocationFix, localPinEnabled, tabPin, rememberPin, type Point } from './useLocationFix'
 import { demoMode, fieldPath, type Preview } from '../api/field'
 import { supportsPreview, samplePreview, previewPhoto, matchTestPhoto } from '../api/preview'
 import scenes from '../../field/samples.json'
@@ -34,8 +34,7 @@ function Location({ fix, close }: { fix: ReturnType<typeof useLocationFix>; clos
         className="pill"
         disabled={finding}
         onClick={() => {
-          setManual(undefined)
-          locate()
+          locate(() => setManual(undefined))
         }}
       >
         <Icon id="pin" />
@@ -78,7 +77,9 @@ function Location({ fix, close }: { fix: ReturnType<typeof useLocationFix>; clos
         onSubmit={(e) => {
           e.preventDefault()
           const f = new FormData(e.currentTarget)
-          pick({ lat: Number(f.get('lat')), lng: Number(f.get('lng')) })
+          const selected = { lat: Number(f.get('lat')), lng: Number(f.get('lng')) }
+          if (localPinEnabled && !demoMode) rememberPin(f.has('reusePin') ? selected : undefined)
+          pick(selected)
           close()
         }}
       >
@@ -99,6 +100,12 @@ function Location({ fix, close }: { fix: ReturnType<typeof useLocationFix>; clos
             />
           ))}
         </div>
+        {localPinEnabled && !demoMode && (
+          <label className="reusePin">
+            <input type="checkbox" name="reusePin" defaultChecked={!!tabPin()} />
+            Reuse this pin in this tab
+          </label>
+        )}
         <button className="primary">Use location</button>
       </form>
     </Sheet>
@@ -273,7 +280,7 @@ export default function Report() {
               Kaputt
             </button>
           }
-          onCaptureStart={fix.locate}
+          onCaptureStart={demoMode ? () => fix.locate() : fix.start}
           shot={(file, demo) => {
             const s = demo ? available : undefined
             setPhoto(file)
@@ -308,12 +315,14 @@ export default function Report() {
     edit(preview!.choices[i].title)
   }
   const previous = !!candidate && preview!.choices.length > 1
+  const saved = !demoMode && localPinEnabled && point ? tabPin() : undefined
+  const usingPin = saved && saved.lat === point?.lat && saved.lng === point?.lng
   const location =
     scene?.place ||
     (point
       ? accuracy > 100
         ? 'Check location'
-        : point.lat.toFixed(4) + ', ' + point.lng.toFixed(4)
+        : (usingPin ? 'Saved pin · ' : '') + point.lat.toFixed(4) + ', ' + point.lng.toFixed(4)
       : finding
         ? 'Finding location…'
         : problem
