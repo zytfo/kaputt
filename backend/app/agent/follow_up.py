@@ -10,6 +10,7 @@ from ..models import ReportEvent
 from .route import REMINDER_AFTER_DAYS
 
 log = logging.getLogger(__name__)
+CLAIM_TTL = timedelta(days=2)  # a claimed job with no proof by then goes back to the pool
 MAX_PASSES = 3  # one "+N days" can take a report through reminder and call
 RETRY_FAILED_CALL = timedelta(hours=6)
 _lock = asyncio.Lock()  # the scheduler and "+N days" must not chase the same report twice
@@ -22,6 +23,7 @@ async def run_follow_ups() -> list[ReportEvent]:
         async with db.pool.connection() as conn:
             start = (await (await conn.execute(
                 "select coalesce(max(id), 0) as id from report_events")).fetchone())["id"]
+            await _release_stale_claims(conn, now)
             for _ in range(MAX_PASSES):
                 due = await (await conn.execute(
                     """select r.id, r.reminders_sent, r.department, r.due_at, d.phone from reports r
@@ -35,6 +37,18 @@ async def run_follow_ups() -> list[ReportEvent]:
             rows = await (await conn.execute(
                 "select * from report_events where id > %s order by id", (start,))).fetchall()
         return [ReportEvent(**e) for e in rows]
+
+
+async def _release_stale_claims(conn, now) -> None:
+    rows = await (await conn.execute(
+        """update reports set status = 'routed', assignee_worker_id = null, claimed_at = null,
+               due_at = %s, reminders_sent = 0, updated_at = %s
+           where assignee_worker_id is not null and status = 'in_progress' and claimed_at <= %s
+           returning id""", (now, now, now - CLAIM_TTL))).fetchall()
+    for r in rows:
+        await events.write(conn, r["id"], "status_changed", "agent",
+                           "Nobody worked on it for 2 days; the job is open again",
+                           {"from": "in_progress", "to": "routed"})
 
 
 def _dept_name(code: str | None) -> str:

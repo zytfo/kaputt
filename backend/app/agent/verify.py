@@ -20,6 +20,8 @@ async def verify_fix(report_id: int, citizen_id: str, photo: bytes, note: str | 
         report = await repo.get_detail(conn, report_id)
     if report.status not in ("resolved", "in_progress"):
         raise status.InvalidTransition(report.status, "verified")
+    if report.assignee == "worker":  # a worker's job is closed only by the reporter's review
+        raise ApiError(409, "use_review", "a worker holds this job; review the worker's photo instead")
 
     before = None
     if report.photo_before_url:

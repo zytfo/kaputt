@@ -160,6 +160,8 @@ async def review(report_id: int, citizen_id: str, proof_id: int, decision: str, 
                 await conn.execute("update proofs set review = 'returned', review_note = %s where id = %s",
                                    (clean, proof_id))
                 await status.change(conn, report_id, "in_progress", "citizen")
+                await conn.execute("update reports set claimed_at = %s, due_at = null where id = %s",
+                                   (await clock.now(), report_id))  # a fresh window for the retry
                 await events.write(conn, report_id, "review_returned", "citizen",
                                    "The reporter returned the job" + (f": {clean}" if clean else ""),
                                    {"proof_id": proof_id, "note": clean})

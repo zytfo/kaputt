@@ -71,9 +71,13 @@ async def test_claim_wrong_status_and_unknown(client):
 
 
 async def test_claimed_jobs_are_not_chased(client, admin_headers):
+    from app import db
+
     rid = await new_report("pothole")
     await claim(client, rid, W())
-    ev = (await client.post("/api/admin/clock/advance", json={"days": 10}, headers=admin_headers)).json()["events"]
+    async with db.pool.connection() as conn:  # overdue, as if the department had been silent for days
+        await conn.execute("update reports set due_at = now() - interval '3 days' where id = %s", (rid,))
+    ev = (await client.post("/api/admin/clock/advance", json={"days": 1}, headers=admin_headers)).json()["events"]
     assert [e for e in ev if e["report_id"] == rid] == []
 
 
@@ -158,3 +162,35 @@ async def test_citizen_verify_fallback_still_works(client):
     r = await client.post(f"/api/reports/{rid}/verify", data={"citizen_id": str(uuid.uuid4()), "note": "fixed"},
                           files={"photo": ("a.jpg", JPEG, "image/jpeg")})
     assert r.json()["report"]["status"] == "verified"
+
+
+# Security review: a worker's job only closes through the reporter's review
+async def test_citizen_verify_refused_on_a_worker_job(client):
+    rid = await new_report("broken bin")
+    me = W()
+    await claim(client, rid, me)
+    await proof(client, rid, me)
+    r = await client.post(f"/api/reports/{rid}/verify", data={"citizen_id": str(uuid.uuid4()), "note": "fixed"},
+                          files={"photo": ("a.jpg", JPEG, "image/jpeg")})
+    assert r.status_code == 409 and r.json()["code"] == "use_review"
+
+
+# Security review: a claim that is never worked on goes back to the pool
+async def test_stale_claim_is_released_and_chased_again(client, admin_headers):
+    rid = await new_report("pothole")
+    await claim(client, rid, W())
+    ev = (await client.post("/api/admin/clock/advance", json={"days": 3}, headers=admin_headers)).json()["events"]
+    mine = [e for e in ev if e["report_id"] == rid]
+    assert mine and mine[0]["type"] == "status_changed" and "open again" in mine[0]["message"]
+    d = (await client.get(f"/api/reports/{rid}")).json()
+    assert d["status"] == "routed" and d["assignee"] is None
+    assert [j["id"] for j in (await client.get("/api/worker/reports", headers=W())).json()] == [rid]
+
+
+async def test_claim_with_pending_proof_is_not_released(client, admin_headers):
+    rid = await new_report("pothole")
+    me = W()
+    await claim(client, rid, me)
+    await proof(client, rid, me)  # resolved, waiting for the reporter
+    ev = (await client.post("/api/admin/clock/advance", json={"days": 3}, headers=admin_headers)).json()["events"]
+    assert [e for e in ev if e["report_id"] == rid] == []

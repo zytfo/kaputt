@@ -237,7 +237,8 @@ paths:
       summary: Take a job (routed → in_progress)
       description: |
         Atomic. Claiming again as the same worker is a no-op 200. While a worker holds the job,
-        the agent stops chasing the department.
+        the agent stops chasing the department. A claim with no proof within 2 days is released:
+        the job goes back to `routed` (event `status_changed`, "the job is open again").
       parameters:
         - $ref: "#/components/parameters/ReportId"
         - $ref: "#/components/parameters/WorkerId"
@@ -303,7 +304,8 @@ paths:
       description: |
         Anyone subscribed to the report may review (merged duplicates included); the first
         decision wins. `proof_id` must be the current pending proof. `/verify` stays the path
-        for a resident's own after photo when no worker is involved.
+        for a resident's own after photo when no worker is involved; on a worker's job it
+        answers 409 `use_review`.
       parameters:
         - $ref: "#/components/parameters/ReportId"
       requestBody:
