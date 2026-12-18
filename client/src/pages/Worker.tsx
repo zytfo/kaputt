@@ -1,5 +1,6 @@
+import { Fullscreen } from '../../field/Fullscreen'
 import { useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Cover, Deck, Icon, Pair, Sheet, Tool } from '../../field/UI'
 import { states, team, time, usePageSize } from '../../field/helpers'
 import { usePublicReports, usePublicPhotos, type Point } from '../api/publicReports'
@@ -62,11 +63,12 @@ export default function Worker() {
           </option>
         ))}
       </select>
-      <a className="primary" href="/worker">
+      <Link className="primary" to="/worker">
         Work queue
-      </a>
+      </Link>
+      <Fullscreen close={() => setPanel(undefined)} />
       <a href="/worker?demo=1">Try worker demo</a>
-      <a href="/">Reporter</a>
+      <Link to="/">Reporter</Link>
     </Sheet>
   )
   const warning = error && (

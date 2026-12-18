@@ -1,5 +1,6 @@
+import { Fullscreen } from '../../field/Fullscreen'
 import { useEffect, useState, useRef } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { api, ApiError, type SubmitResult } from '../api/client'
 import { getCitizenId } from '../citizen'
 import { photoTime, reportText, type PhotoInfo } from '../../field/metadata'
@@ -326,7 +327,8 @@ export default function Report() {
             <button className="primary" onClick={gallery}>
               My reports
             </button>
-            <a href={fieldPath('/worker')}>Worker</a>
+            <Link to={fieldPath('/worker')}>Worker</Link>
+            <Fullscreen close={() => open('')} />
             <a href={demoMode ? '/' : '/?demo=1'}>{demoMode ? 'Exit demo' : 'Try device demo'}</a>
           </Sheet>
         )}

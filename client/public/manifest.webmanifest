@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "Kaputt",
+  "short_name": "Kaputt",
+  "description": "Report local problems and share repairs.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#101114",
+  "theme_color": "#101114",
+  "icons": [
+    { "src": "/kaputt-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/kaputt-512.png", "sizes": "512x512", "type": "image/png" }
+  ],
+  "shortcuts": [
+    { "name": "Work queue", "url": "/worker" },
+    { "name": "My reports", "url": "/reports" }
+  ]
+}

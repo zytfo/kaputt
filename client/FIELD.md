@@ -17,6 +17,10 @@ This is the product direction. The complete handoff works across devices on the 
 
 Run `npm ci` and `npm run dev` from `client/`. Vite proxies to localhost:8000 by default. For the shared backend, set `BACKEND_URL` in the shell using the team's [.env.example](../.env.example). For a deployed demo, rebuild `client/dist` on the host and verify both `/` and `/worker` over HTTPS. A successful HTML response alone does not confirm the route renders.
 
+## Hide the mobile address bar
+
+Open the Kaputt or Worker menu and choose **Enter fullscreen** when available. It requires a tap. Switch roles through the menu to stay in the same document. If browser fullscreen is unavailable, **Hide address bar** explains how to open Kaputt from the Home Screen. In Safari on iPhone, use Share → Add to Home Screen and enable Open as Web App. In Chrome on Android, install Kaputt from the menu. Installed launches use standalone mode and still require a network connection for live operations.
+
 ## Rehearse the handoff
 
 1. Open `/?demo=1`. A fresh profile has six reports and three unused scenes. Swipe left before capture to switch scenes. Take a photo. Swipe left to try another guess for that same photo, or tap the title to edit it. Swipe right to send.
@@ -99,6 +103,7 @@ npx playwright install chromium
 KAPUTT_URL=http://localhost:5173 node tests/field.cjs
 KAPUTT_URL=http://localhost:5173 node tests/browse.cjs
 KAPUTT_URL=http://localhost:5173 node tests/preview.cjs
+KAPUTT_URL=http://localhost:5173 node tests/fullscreen.cjs
 ```
 
 The first test uses a fresh browser context and fails on unexpected API calls. The second requires a backend with reports and permits only public reads. The third intercepts API calls and tests preview, location recovery, manual pins and explicit submission. Set `CHANNEL=chrome` for installed Chrome and `SHOTS` for an optional screenshot directory.

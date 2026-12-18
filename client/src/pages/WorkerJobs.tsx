@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom'
+import { Fullscreen } from '../../field/Fullscreen'
 import { useState } from 'react'
 import { demoMode, fieldPath, type FieldReport } from '../api/field'
 import { api, ApiError, type ReportDetail } from '../api/client'
@@ -121,14 +123,15 @@ export default function WorkerJobs() {
         ))}
       </select>
       <button onClick={queue}>Work queue</button>
-      <a className="primary" href={fieldPath('/')}>
+      <Link className="primary" to={fieldPath('/')}>
         Reporter
-      </a>
+      </Link>
+      <Fullscreen close={() => open('')} />
       {demoMode ? (
         <a href="/worker">Live work queue</a>
       ) : (
         <>
-          <a href="/worker/reports">Browse public reports</a>
+          <Link to="/worker/reports">Browse public reports</Link>
           <a href="/worker?demo=1">Try worker demo</a>
         </>
       )}
