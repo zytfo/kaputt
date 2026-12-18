@@ -1,10 +1,8 @@
 import type { Schemas } from './client'
 
-// Proposed additions only. Keep the generated contract unchanged until the backend adopts them.
-export type Preview = {
-  dangerous: boolean
-  choices: { title: string; department?: Schemas['DepartmentCode']; selection?: string }[]
-}
+export type Preview = Schemas['Preview']
+
+// Device demo reviews use UUIDs. The live API uses numeric proof IDs.
 export type Review = {
   citizen_id: string
   proof_id: string

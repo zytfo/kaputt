@@ -2,7 +2,7 @@
 
 **One photo to report a problem. One photo to show what changed.** The reporter spots an issue, a worker fixes it, and the reporter gets the final say. AI handles classification, routing, duplicate detection and follow-up. It can help assess a repair before a person reviews it.
 
-This is the product direction. The complete handoff works across devices on the live API and locally in the **device demo**. The live client follows the [current API contract](../api/openapi.yaml) and [shared specification](../SPEC.md). Proposed operations below are for team discussion.
+This is the product direction. The complete handoff works across devices on the live API and locally in the **device demo**. The live client follows the [current API contract](../api/openapi.yaml) and [shared specification](../SPEC.md). The worker and preview operations below use the shared contract.
 
 ## What works today
 
@@ -70,9 +70,9 @@ The read-only public report browser reads `GET /api/map/reports`, requests publi
 
 ## Photo recognition and location
 
-The reporter checks `GET /api/health` on entry. With `report_preview: true`, the camera discloses the upload and each selected or captured photo immediately starts a cancellable preview. GPS runs independently. No GPS coordinates are included in preview. The current device position might differ from where a saved photo was taken. Tap the location to correct it, retry location access, or set a pin. Use HTTPS on phones.
+The reporter checks `GET /api/health` on entry. With `report_preview: true`, the camera discloses the upload and each selected or captured photo immediately starts a cancellable preview. GPS runs independently. No GPS coordinates are included in preview. The current device position might differ from where a saved photo was taken. Tap the location to correct it, retry location access, or tap the map to set a pin while GPS is still trying. A precise lookup that times out retries once with lower accuracy. Always confirm low accuracy fixes on the map. Use HTTPS on phones.
 
-**Artur** can start with the [FastAPI draft and integration instructions](handoff/preview.py). Add the optional health flag and `POST /api/reports/preview` together. The multipart request contains `photo`, `citizen_id` and optional `text`. Return `{"dangerous":false,"choices":[{"title":"Broken bench","department":"MA42"}]}` with zero to three ranked suggestions in one response. Swiping cycles through the returned choices without a network request. Keep this operation free of report writes and notifications. Only an explicit send uses existing intake with the chosen or edited title as `text`. Leave `VITE_FIELD_PREVIEW` unset for discovery. Use true or false only to force behavior in controlled builds. Regenerate types once the shared spec is updated.
+The [FastAPI preview route](../backend/app/routes/preview.py) supports `POST /api/reports/preview`. The multipart request contains `photo`, `citizen_id` and optional `text`. Return `{"dangerous":false,"choices":[{"title":"Broken bench","department":"MA42"}]}` with zero to three ranked suggestions in one response. Swiping cycles through the returned choices without a network request. Keep this operation free of report writes and notifications. Only an explicit send uses existing intake with the chosen or edited title as `text`. Leave `VITE_FIELD_PREVIEW` unset for discovery. Set it to false to disable previews. A 429 leaves the photo available for editing and manual submission.
 
 Without preview support, the app checks images locally against the 27 pairs in the Kaputt test archive. `field/testPhotos.json` contains 16×16 grayscale signatures and staged suggestions. Only a near match to a before photo qualifies. This is sample matching, not general image classification. For other photos, users can add a note and the backend classifies at submission. The device demo never sends previews.
 

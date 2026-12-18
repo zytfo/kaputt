@@ -1,17 +1,15 @@
 import { api } from './client'
+import type { operations } from './schema'
 import { demoMode, sampleTeams, type Preview } from './field'
 import { getCitizenId } from '../citizen'
 
-// Artur: see client/handoff/preview.py. No upload unless the server advertises
-// the read-only operation or a test build explicitly enables it.
+type Health = operations['health']['responses'][200]['content']['application/json']
 export async function supportsPreview() {
-  if (demoMode) return false
-  const flag = import.meta.env.VITE_FIELD_PREVIEW
-  if (flag !== undefined) return flag === 'true'
+  if (demoMode || import.meta.env.VITE_FIELD_PREVIEW === 'false') return false
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 3500)
   try {
-    const health = await api<{ report_preview?: boolean }>('/api/health', {
+    const health = await api<Health>('/api/health', {
       signal: controller.signal,
       cache: 'no-store',
     })

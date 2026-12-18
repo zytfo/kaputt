@@ -105,7 +105,8 @@ async function run() {
     const count = previews.length
     await p.reload()
     await p.evaluate(() => {
-      navigator.geolocation.getCurrentPosition = (ok, fail) => {
+      navigator.geolocation.getCurrentPosition = (ok, fail, options) => {
+        window.precise = options.enableHighAccuracy
         window.deliverFix = () => ok({ coords: { latitude: 50, longitude: 10, accuracy: 5 } })
         window.failFix = () => fail({ code: 3 })
       }
@@ -113,9 +114,19 @@ async function run() {
     await upload()
     await btn(p, 'Add a note').waitFor()
     await p.evaluate(() => window.failFix())
+    assert.equal(await p.evaluate(() => window.precise), false)
+    await p.evaluate(() => window.failFix())
     await btn(p, 'Send report').tap()
     await p.getByText('Location timed out.', { exact: false }).waitFor()
     await btn(p, 'Use my location').tap()
+    const map = p.locator('.leaflet-container')
+    await map.tap()
+    const lat = Number(await p.getByLabel('Latitude').inputValue())
+    const lng = Number(await p.getByLabel('Longitude').inputValue())
+    assert(
+      Math.abs(lat - 48.208) < 0.0005 && Math.abs(lng - 16.372) < 0.0005,
+      'Visible map must be centered on Vienna',
+    )
     await p.getByLabel('Latitude').fill('48.4')
     await p.getByLabel('Longitude').fill('16.1')
     await btn(p, 'Use location').tap()

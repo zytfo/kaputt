@@ -37,31 +37,37 @@ export function useLocationFix() {
       setFinding(false)
       setProblem(message)
     }
-    const blocked =
-      'Location blocked. Allow location for this site and your browser in phone settings, then try again.'
+    const blocked = 'Location blocked. Allow access in browser and device settings.'
     if (!window.isSecureContext) return fail('Open Kaputt over HTTPS to use your location.')
     if (!navigator.geolocation) return fail('Location is unavailable in this browser.')
-    try {
-      navigator.geolocation.getCurrentPosition(
-        ({ coords }) => {
-          if (request.current !== id) return
-          setPoint({ lat: coords.latitude, lng: coords.longitude })
-          setAccuracy(coords.accuracy)
-          setFinding(false)
-        },
-        ({ code }) =>
-          fail(
-            code === 1
-              ? blocked
-              : code === 3
-                ? 'Location timed out. Try again.'
-                : 'Could not get your location. Check location services.',
-          ),
-        { enableHighAccuracy: true, maximumAge: 30000, timeout: 12000 },
-      )
-    } catch {
-      fail(blocked)
+    const geo = navigator.geolocation
+    function requestFix(precise: boolean) {
+      try {
+        geo.getCurrentPosition(
+          ({ coords }) => {
+            if (request.current !== id) return
+            setPoint({ lat: coords.latitude, lng: coords.longitude })
+            setAccuracy(coords.accuracy)
+            setFinding(false)
+          },
+          ({ code }) => {
+            if (request.current !== id) return
+            if (code === 1) return fail(blocked)
+            // Embedded browsers may have network location but no GPS fix.
+            if (precise) return requestFix(false)
+            fail(code === 3 ? 'Location timed out.' : 'Location unavailable.')
+          },
+          {
+            enableHighAccuracy: precise,
+            maximumAge: precise ? 30000 : 120000,
+            timeout: precise ? 6000 : 5000,
+          },
+        )
+      } catch {
+        fail(blocked)
+      }
     }
+    requestFix(true)
   }
   return { point, accuracy, finding, problem, pick, locate, stopFinding }
 }

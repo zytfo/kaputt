@@ -14,7 +14,13 @@ import scenes from '../../field/samples.json'
 type Sample = (typeof scenes)[number]
 import { submitDemo, listDemo } from '../api/demo'
 function Pin({ onPick }: { onPick: (p: Point) => void }) {
-  useMapEvents({ click: (e) => onPick({ lat: e.latlng.lat, lng: e.latlng.lng }) })
+  const map = useMapEvents({ click: (e) => onPick({ lat: e.latlng.lat, lng: e.latlng.lng }) })
+  useEffect(() => {
+    // Leaflet initializes before the native dialog opens, sometimes at 0 × 0.
+    const resize = new ResizeObserver(() => map.invalidateSize({ animate: false }))
+    resize.observe(map.getContainer())
+    return () => resize.disconnect()
+  }, [map])
   return null
 }
 function Location({ fix, close }: { fix: ReturnType<typeof useLocationFix>; close: () => void }) {
@@ -36,10 +42,13 @@ function Location({ fix, close }: { fix: ReturnType<typeof useLocationFix>; clos
         {finding ? 'Finding location…' : 'Use my location'}
       </button>
       <p role="status">
-        {problem ||
-          (accuracy > 100 && !manual
-            ? 'Approximate location. Check the pin.'
-            : 'Tap the map to place the pin.')}
+        {manual
+          ? 'Pin placed. Tap again to move it.'
+          : problem
+            ? problem + ' Tap the map to set a pin.'
+            : accuracy > 100
+              ? 'Approximate location. Check the pin.'
+              : 'Tap the map to place the pin.'}
       </p>
       <MapContainer
         key={point?.lat + ',' + point?.lng}
@@ -117,6 +126,7 @@ export default function Report() {
   const src = usePhoto(photo)
   const available = samples[index % samples.length]
   const candidate = preview?.choices[choice]
+  const canSend = !!preview
   const gallery = () => go(fieldPath('/reports'))
   useEffect(() => {
     if (demoMode) {
@@ -173,14 +183,16 @@ export default function Report() {
     choose(0)
     let result: Preview | undefined
     let failed = false
+    let limited = false
     if (s) result = samplePreview(s)
     else if (!demoMode && (await capability.current)) {
       if (controller.signal.aborted) return
       const timer = setTimeout(() => controller.abort(), 15000)
       try {
         result = await previewPhoto(file, controller.signal, hint)
-      } catch {
+      } catch (e) {
         failed = true
+        limited = e instanceof ApiError && e.status === 429
       } finally {
         clearTimeout(timer)
       }
@@ -196,32 +208,30 @@ export default function Report() {
       setNotice(
         result
           ? 'No issue detected. Describe it or retake.'
-          : failed
-            ? 'Preview unavailable'
-            : demoMode
-              ? 'No matching demo photo'
-              : 'Photo will be checked when you send',
+          : limited
+            ? 'Preview limit reached. Retry in a minute.'
+            : failed
+              ? 'Preview unavailable'
+              : demoMode
+                ? 'No matching demo photo'
+                : 'Photo will be checked when you send',
       )
-      result = { dangerous: result?.dangerous ?? false, choices: [{ title: '' }] }
+      result ??= { dangerous: false, choices: [] }
     }
     setPreview(result)
-    edit(hint || result.choices[0].title)
+    edit(hint || result.choices[0]?.title || '')
   }
   async function send() {
     if (!point || accuracy > 100) {
       open('location')
       return
     }
-    if (!candidate || !photo || busy) return
+    if (!canSend || !photo || busy) return
     wait('Sending report')
     warn('')
     const f = body(photo)
     f.set('lat', String(point.lat))
     f.set('lng', String(point.lng))
-    if (candidate.selection && candidate.title === title) {
-      f.set('selection', candidate.selection)
-      f.set('title', title)
-    }
     if (title) f.set('text', title)
     try {
       const result: Pick<SubmitResult, 'report' | 'message' | 'emergency'> = demoMode
@@ -236,10 +246,7 @@ export default function Report() {
         state: { message: result.message, emergency: result.emergency },
       })
     } catch (e) {
-      if (e instanceof ApiError && e.code === 'expired') {
-        await analyze(photo, scene, title)
-        warn('Suggestion refreshed. Check before sending.')
-      } else warn(String(e))
+      warn(String(e))
     } finally {
       wait('')
     }
@@ -310,7 +317,7 @@ export default function Report() {
       : finding
         ? 'Finding location…'
         : problem
-          ? 'Set location · Retry GPS'
+          ? 'Set pin on map'
           : 'Set location')
   return (
     <>
@@ -320,7 +327,7 @@ export default function Report() {
         moves={{
           up: ['Reports', gallery],
           down: ['Retake', reset],
-          right: candidate
+          right: canSend
             ? [
                 'Send',
                 send,
@@ -359,7 +366,7 @@ export default function Report() {
             Potential danger · Keep your distance. <a href="tel:112">Call 112 in an emergency</a>
           </div>
         )}
-        {candidate ? (
+        {canSend ? (
           <>
             <div className="sides">
               {previous ? <Tool label="Next guess" icon="retry" action={change} /> : <span />}
@@ -382,7 +389,7 @@ export default function Report() {
               <button className="meta" disabled={!!scene} onClick={() => open('location')}>
                 {!scene && <Icon id="pin" />}
                 {location}
-                {candidate.department && title === candidate.title
+                {candidate?.department && title === candidate.title
                   ? ' · ' + team(candidate.department)
                   : ''}
               </button>
