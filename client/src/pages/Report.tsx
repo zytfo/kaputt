@@ -5,7 +5,7 @@ import { getCitizenId } from '../citizen'
 import { Camera } from '../../field/Camera'
 import { Deck, Icon, Photo, Sheet, Tool } from '../../field/UI'
 import { team, usePhoto } from '../../field/helpers'
-import { MapContainer, TileLayer, CircleMarker, useMapEvents } from 'react-leaflet'
+import { MapContainer, TileLayer, CircleMarker, useMap, useMapEvents } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
 import { useLocationFix, localPinEnabled, tabPin, rememberPin, type Point } from './useLocationFix'
 import { demoMode, fieldPath, type Preview } from '../api/field'
@@ -13,6 +13,22 @@ import { supportsPreview, samplePreview, previewPhoto, matchTestPhoto } from '..
 import scenes from '../../field/samples.json'
 type Sample = (typeof scenes)[number]
 import { submitDemo, listDemo } from '../api/demo'
+function FitMap() {
+  const map = useMap()
+  useEffect(() => {
+    const fix = () => map.invalidateSize()
+    const observer = new ResizeObserver(fix)
+    observer.observe(map.getContainer())
+    const frame = requestAnimationFrame(fix)
+    const timer = window.setTimeout(fix, 250)
+    return () => {
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+      window.clearTimeout(timer)
+    }
+  }, [map])
+  return null
+}
 function Pin({ onPick }: { onPick: (p: Point) => void }) {
   const map = useMapEvents({ click: (e) => onPick({ lat: e.latlng.lat, lng: e.latlng.lng }) })
   useEffect(() => {
@@ -53,8 +69,9 @@ function Location({ fix, close }: { fix: ReturnType<typeof useLocationFix>; clos
         key={point?.lat + ',' + point?.lng}
         center={point || [48.208, 16.372]}
         zoom={point ? 16 : 13}
-        style={{ height: '34dvh' }}
+        style={{ height: '34dvh', width: '100%' }}
       >
+        <FitMap />
         <TileLayer
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
           attribution="© OpenStreetMap contributors"

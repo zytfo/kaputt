@@ -473,6 +473,15 @@ dialog p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+dialog .leaflet-container {
+  width: 100%;
+  border-radius: 12px;
+  z-index: 0;
+}
+dialog .leaflet-container img {
+  max-width: none;
+  max-height: none;
+}
 input:not([type='range']),
 select,
 textarea {
