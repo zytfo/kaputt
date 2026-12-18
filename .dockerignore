@@ -1,0 +1,13 @@
+**/node_modules
+**/.venv
+**/__pycache__
+**/dist
+.git
+.env
+**/.env
+backend/uploads
+backend/tests
+client
+admin
+promo
+docs

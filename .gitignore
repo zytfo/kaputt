@@ -24,3 +24,5 @@ backend/uploads/
 # superpowers (local agent planning artifacts)
 docs/superpowers/
 .superpowers/
+
+deploy/backend.env
