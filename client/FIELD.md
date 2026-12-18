@@ -2,7 +2,7 @@
 
 **One photo to report a problem. One photo to show what changed.** The reporter spots an issue, a worker fixes it, and the reporter gets the final say. AI handles classification, routing, duplicate detection and follow-up. It can help assess a repair before a person reviews it.
 
-This is the product direction. The complete handoff works in the **device demo**. The live client follows the [current API contract](../api/openapi.yaml) and [shared specification](../SPEC.md). Proposed operations below are for team discussion.
+This is the product direction. The complete handoff works across devices on the live API and locally in the **device demo**. The live client follows the [current API contract](../api/openapi.yaml) and [shared specification](../SPEC.md). Proposed operations below are for team discussion.
 
 ## What works today
 
@@ -10,8 +10,9 @@ This is the product direction. The complete handoff works in the **device demo**
 |---|---|
 | `/` | Live camera or saved photo, automatic preview when available, GPS or manual pin, optional edit and explicit submission. |
 | `/reports` and `/reports/:id` | Personal album, fullscreen report, current status and event history. |
-| `/reports/:id/confirm` | Live citizen after-photo upload and AI verification for a resolved report. Completed photo pairs can be compared. |
-| `/worker` | Read-only browsing of public reports, status filters, directions and comparisons when both photos exist. |
+| `/reports/:id/confirm` | Compare worker proof and confirm or return it. For department resolutions, upload a citizen photo for AI verification. Completed photo pairs can be compared. |
+| `/worker` | Live queue grouped by state. Tap a job to claim, photograph a repair or compare pending proof. |
+| `/worker/reports` | Read-only browsing of public reports, status filters, directions and comparisons when both photos exist. |
 | `/?demo=1` and `/worker?demo=1` | Staged suggestions, job claims, proof, reporter approval, returns and retries. Both roles share local data in the same browser profile and origin. |
 
 Run `npm ci` and `npm run dev` from `client/`. Vite proxies to localhost:8000 by default. For the shared backend, set `BACKEND_URL` in the shell using the team's [.env.example](../.env.example). For a deployed demo, rebuild `client/dist` on the host and verify both `/` and `/worker` over HTTPS. A successful HTML response alone does not confirm the route renders.
@@ -24,7 +25,7 @@ Run `npm ci` and `npm run dev` from `client/`. Vite proxies to localhost:8000 by
 4. Choose **Review as reporter**. Swipe left on the photo to return the job with an optional note. The same report returns to processing. Open it as the worker, read the note and send a replacement photo.
 5. Swipe right as the reporter to confirm. Reopen the completed report and compare the transformation. Both roles should see **Done** after reloading.
 
-Use staged data. IndexedDB persists on this device only. A fresh browser profile starts a new rehearsal. A second phone needs the proposed backend handoff. State clearly that departments are simulated. The device demo does not contact an agency or update the monitoring console.
+Use staged data. IndexedDB persists on this device only. A fresh browser profile starts a new rehearsal. For a cross-device walkthrough, use the live routes without `?demo=1` on an isolated test server. State clearly that departments are simulated. The device demo does not contact an agency or update the monitoring console.
 
 ## Interaction rules
 
@@ -34,15 +35,15 @@ Use staged data. IndexedDB persists on this device only. A fresh browser profile
 | Draft | Left tries another guess when available. Right submits. | Down retakes. Up opens the album. Tap the title to edit or the location to correct GPS. |
 | Sent report | Left and right turn pages between reports | Up returns to the album page. Down opens the camera. Tap the caption for history. Open review explicitly. |
 | Album | Left and right page through photos | Up opens the camera. Tap a tile for detail. |
-| Live worker | Browse pages or individual reports | Tap a tile for detail. Up returns to the grid. The Worker menu filters by status or enters the demo. |
-| Worker demo | Left skips an open job. Right claims it or starts capture on a working job. | Up opens the queue. Tap the location for directions. |
+| Public report browser | Browse pages or individual reports | Tap a tile for detail. Up returns to the grid. The Worker menu filters by status or enters the demo. |
+| Live and demo worker | Left skips an open job. Right claims it or starts capture on a working job. | Up opens the queue. Tap the location for directions. |
 | Proof and review | Left retakes or requests another attempt. Right sends proof or confirms the repair. | The divider owns its drag until release. A tap alternative exists for each decision. |
 
 Keep photography edge to edge, captions readable and status icons monochrome. Use tight square-corner album tiles with time and place, six per phone page or eight on wider screens. Show a category symbol when the public report lacks a photo. Never substitute an unrelated sample.
 
 Keep text anchored as the opaque draft photo moves. Preview the action during the gesture. Commit once on release. A completed send should feel final. Open the returned report, including an existing report when the server merges duplicates. Preserve a failed draft for retry and surface emergency guidance immediately. Show the receipt verbatim through loading and polling until dismissed or the user moves on.
 
-## Proposed shared lifecycle
+## Shared lifecycle
 
 Use the existing status names. The key distinction is between a worker submitting evidence and a reporter accepting the result.
 
@@ -52,10 +53,10 @@ Use the existing status names. The key distinction is between a worker submittin
 | Worker claims | `in_progress` | Processing. One assignee owns the job. |
 | Worker sends proof | `resolved` | Awaiting review. The reporter can compare both photos. |
 | Reporter returns proof | `in_progress` | The worker sees the note and can retry on the same job. |
-| Reporter confirms | `verified` | Done. Both roles retain the completed pair. |
+| Reporter confirms | `verified` | Done. The completed job leaves the active queue and the pair is available in report history. |
 | Department declines | `rejected` | The reporter sees a reason. Skipping and requesting a retry never reject a report. |
 
-For a worker submission, AI can flag mismatches or unclear images. The original reporter decides whether to close the job. Agree on a fallback for unreachable reporters and on review rights after duplicate merges before launch. Keep the existing citizen-upload and AI verification path for cases without worker proof.
+For a worker submission, AI can flag mismatches or unclear images. Any subscribed reporter can review the latest pending proof, including after a merge. The first decision wins. The backend releases claims without proof after two days and allows citizen verification after two days of unanswered review. Keep the existing citizen-upload and AI verification path for cases without worker proof.
 
 Longer term, let people browse their completed improvements and credit both the reporter and worker once per verified outcome. Volunteer work needs explicit eligibility, appropriate location visibility and a return path to the responsible organization. Keep hazardous and restricted repairs with qualified staff.
 
@@ -65,25 +66,25 @@ Longer term, let people browse their completed improvements and credit both the 
 - **Polina** owns `admin/` for government monitoring, department oversight, routing and escalation. The dashboard can follow the same status events. Worker capture and proof belong in `client/`. Keep admin credentials out of both mobile roles.
 - **Artur** owns backend identity, authorization, routing, assignment, storage and event history. The team coordinates additive changes to OpenAPI before enabling writes.
 
-The live worker reads `GET /api/map/reports`, requests public details for visible reports and listens to `GET /api/events/stream`. Visibility changes and a 30-second fallback refresh keep the list current if streaming is interrupted. Public reports are not automatically jobs available to volunteers. Do not use the admin status operation or citizen `/verify` to simulate a worker claim or proof.
+The read-only public report browser reads `GET /api/map/reports`, requests public details for visible reports and listens to `GET /api/events/stream`. Visibility changes and a 30-second fallback refresh keep the list current if streaming is interrupted. Public reports are not automatically jobs available to volunteers. Do not use the admin status operation or citizen `/verify` to simulate a worker claim or proof.
 
 ## Photo recognition and location
 
 The reporter checks `GET /api/health` on entry. With `report_preview: true`, the camera discloses the upload and each selected or captured photo immediately starts a cancellable preview. GPS runs independently. No GPS coordinates are included in preview. The current device position might differ from where a saved photo was taken. Tap the location to correct it, retry location access, or set a pin. Use HTTPS on phones.
 
-**Artur** can start with the [FastAPI draft and integration instructions](handoff/preview.py). Add the optional health flag and `POST /api/reports/preview` together. The multipart request contains `photo`, `citizen_id` and optional `text`. Return `{"dangerous":false,"choices":[{"title":"Broken bench","department":"MA42"}]}` with zero to three ranked suggestions. Keep this operation free of report writes and notifications. Only an explicit send uses existing intake with the chosen or edited title as `text`. Leave `VITE_FIELD_PREVIEW` unset for discovery. Use true or false only to force behavior in controlled builds. Regenerate types once the shared spec is updated.
+**Artur** can start with the [FastAPI draft and integration instructions](handoff/preview.py). Add the optional health flag and `POST /api/reports/preview` together. The multipart request contains `photo`, `citizen_id` and optional `text`. Return `{"dangerous":false,"choices":[{"title":"Broken bench","department":"MA42"}]}` with zero to three ranked suggestions in one response. Swiping cycles through the returned choices without a network request. Keep this operation free of report writes and notifications. Only an explicit send uses existing intake with the chosen or edited title as `text`. Leave `VITE_FIELD_PREVIEW` unset for discovery. Use true or false only to force behavior in controlled builds. Regenerate types once the shared spec is updated.
 
 Without preview support, the app checks images locally against the 27 pairs in the Kaputt test archive. `field/testPhotos.json` contains 16×16 grayscale signatures and staged suggestions. Only a near match to a before photo qualifies. This is sample matching, not general image classification. For other photos, users can add a note and the backend classifies at submission. The device demo never sends previews.
 
 ## Worker integration
 
-The shared API now includes the operations below. The mobile worker remains read-only against live data until the client is integrated and tested. Keep the existing citizen verification flow for cases without worker proof.
+The work queue refreshes every 2.5 seconds while visible and pauses during photo capture and proof submission. Use a separate device-local UUID v4 in `X-Worker-Id`. This is a hackathon identity, so use the same origin and browser profile to continue a claim. Keep the existing citizen verification flow for cases without worker proof.
 
 | Operation | Intended behavior |
 |---|---|
 | `GET /api/worker/reports` | Return only available or assigned work for the authorized worker. Exclude reporter identity and contact details. Support department filtering and include current proof and review state. |
 | `POST /api/worker/reports/{id}/claim` | Claim a routed job atomically. Return the updated job or 409 if another worker took it. |
-| `POST /api/worker/reports/{id}/proof` | Accept a multipart photo and attempt UUID from the assignee. Save a distinct proof, set `photo_after_url` and `proof_id`, move to `resolved` and notify the reporter. Make retries safe. |
+| `POST /api/worker/reports/{id}/proof` | Accept a multipart photo and attempt UUID from the assignee. Save a distinct proof, return `photo_after_url` and `proof.id`, move to `resolved` and notify the reporter. Make retries safe. |
 | `POST /api/reports/{id}/review` | Accept `citizen_id`, `proof_id`, decision `confirm` or `reopen`, and an optional note. Check review rights and the current pending attempt. Reject stale decisions with 409. Preserve earlier evidence and expose the return note to the assignee. |
 
 ## Checks
@@ -100,4 +101,4 @@ KAPUTT_URL=http://localhost:5173 node tests/preview.cjs
 
 The first test uses a fresh browser context and fails on unexpected API calls. The second requires a backend with reports and permits only public reads. The third intercepts API calls and tests preview, location recovery, manual pins and explicit submission. Set `CHANNEL=chrome` for installed Chrome and `SHOTS` for an optional screenshot directory.
 
-Before enabling cross-device work, test simultaneous claims, upload retries, stale decisions, return and resubmission, and final confirmation on two independent devices. Keep live worker browsing read-only until those operations and worker authorization are agreed and tested.
+Run `KAPUTT_ISOLATED_URL=http://127.0.0.1:8000 node tests/jobs.cjs` only against a disposable local FastAPI database with fake providers serving the built client. It writes reports, races two workers for a claim, retries a lost reply and tests returns, resubmission, stale decisions and confirmation across independent browser profiles. Never point it at a shared proxy.

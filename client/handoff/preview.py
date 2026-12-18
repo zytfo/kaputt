@@ -9,7 +9,12 @@
    with a vision provider. An unset VITE_FIELD_PREVIEW discovers it on reload.
    Rate limit like intake before public rollout. The fake provider needs a
    fixture for Guesses in offline tests. Do not silently use keyword guesses.
-4. Test no writes on preview, even for duplicates or danger. No geocoding,
+4. Return all plausible variants together in choices, ranked best first.
+   One model call per preview. Swiping cycles locally without a second upload.
+   Example: [{"title":"Overflowing bin","department":"MA48"},
+             {"title":"Loose litter","department":"MA48"},
+             {"title":"Damaged bin","department":"MA48"}].
+5. Test no writes on preview, even for duplicates or danger. No geocoding,
    durable upload, subscriber, report, event, letter or notification. A user
    can abandon this at any time. Never call create_report from here.
 
@@ -32,7 +37,7 @@ from app.routes.reports import read_photo
 router = APIRouter(prefix="/api")
 
 PROMPT = """Inspect this photo of a possible public-space problem in Vienna.
-Return up to three distinct visible problems, most likely first. Never pad
+Return up to three plausible interpretations of the issue, most likely first. Never pad
 the list or invent damage. Return an empty list if no public issue is visible.
 Use short English titles (2-5 words). Categories are waste (including litter),
 road (including signs and pavement), lighting, park (including benches), other.

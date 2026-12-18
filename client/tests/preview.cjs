@@ -41,6 +41,7 @@ async function run() {
                 : [
                     { title: 'Broken bench', department: 'MA42' },
                     { title: 'Loose litter', department: 'MA48' },
+                    { title: 'Missing slats', department: 'MA42' },
                   ],
           },
         })
@@ -62,7 +63,13 @@ async function run() {
     assert.match(previews[0], /name="citizen_id"/)
     assert.doesNotMatch(previews[0], /name="(lat|lng)"/)
     await btn(p, 'Next guess').tap()
-    await btn(p, 'Loose litter').tap()
+    await btn(p, 'Loose litter').waitFor()
+    await btn(p, 'Next guess').tap()
+    await btn(p, 'Missing slats').waitFor()
+    await btn(p, 'Next guess').tap()
+    await btn(p, 'Broken bench').waitFor()
+    assert.equal(previews.length, 1)
+    await btn(p, 'Broken bench').tap()
     await p.getByLabel('Issue title').fill('Scattered bottles')
     await btn(p, 'Save').tap()
     await btn(p, 'Send report').tap()

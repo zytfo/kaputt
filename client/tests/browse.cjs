@@ -29,7 +29,7 @@ async function main() {
     },
   )
   try {
-    await p.goto(base + '/worker', { waitUntil: 'domcontentloaded' })
+    await p.goto(base + '/worker/reports', { waitUntil: 'domcontentloaded' })
     const tiles = p.locator('.tile')
     await tiles.first().waitFor()
     await p.waitForFunction(() =>

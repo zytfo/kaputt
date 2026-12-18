@@ -1,16 +1,9 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Deck, Icon, Pair, Sheet, Tool } from '../../field/UI'
+import { Cover, Deck, Icon, Pair, Sheet, Tool } from '../../field/UI'
 import { states, team, time, usePageSize } from '../../field/helpers'
 import { usePublicReports, usePublicPhotos, type Point } from '../api/publicReports'
 
-const icons = {
-  waste: 'M5 7h14m-11 0 1 14h6l1-14M10 4h4m-2 7v6',
-  lighting: 'M4 20h8M8 20V7a4 4 0 0 1 8 0m-4 4 2-4h4l2 4zM16 14v4m-3-4-2 2m8-2 2 2',
-  road: 'M4 21 9 3m6 0 5 18M12 5v2m0 4v3m0 4v3',
-  park: 'M12 2 6 10h3l-5 7h16l-5-7h3zM12 17v5',
-  other: 'M12 22S4 14 4 10a8 8 0 1 1 16 0c0 4-8 12-8 12M12 7v4m0 3v.1',
-}
 const labels = {
   new: 'New',
   routed: 'Open',
@@ -18,27 +11,6 @@ const labels = {
   resolved: 'Awaiting verification',
   verified: 'Done',
   rejected: 'Declined',
-}
-function Cover({ point, src }: { point: Point; src?: string | null }) {
-  const [broken, setBroken] = useState<string>()
-  if (src && broken !== src)
-    return <img className="photo" src={src} alt="" draggable={false} onError={() => setBroken(src)} />
-  const category = point.category || 'other'
-  return (
-    <div className={'photo symbol ' + category}>
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.25"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden
-      >
-        <path d={icons[category]} />
-      </svg>
-    </div>
-  )
 }
 export default function Worker() {
   const { points, error, retry } = usePublicReports()
@@ -74,7 +46,7 @@ export default function Worker() {
   const sheet = panel === 'menu' && (
     <Sheet close={() => setPanel(undefined)}>
       <h2>Live reports</h2>
-      <p>Browse only. Claiming jobs and sending proof are available in the device demo.</p>
+      <p>Public reports are read-only. Take eligible jobs in the work queue.</p>
       <select
         aria-label="Status"
         value={filter}
@@ -90,9 +62,10 @@ export default function Worker() {
           </option>
         ))}
       </select>
-      <a className="primary" href="/worker?demo=1">
-        Try worker demo
+      <a className="primary" href="/worker">
+        Work queue
       </a>
+      <a href="/worker?demo=1">Try worker demo</a>
       <a href="/">Reporter</a>
     </Sheet>
   )

@@ -1,8 +1,10 @@
 import { useState } from 'react'
-import type { FieldReport } from '../api/field'
+import { demoMode, fieldPath, type FieldReport } from '../api/field'
+import { api, ApiError, type ReportDetail } from '../api/client'
+import { claimJob, listJobs, submitProof, type WorkerJob } from '../api/worker'
 import { listDemo, workerAction } from '../api/demo'
 import { Camera } from '../../field/Camera'
-import { Deck, Tool, Photo, Pair, Sheet, Icon, Actions, Tile } from '../../field/UI'
+import { Cover, Deck, Tool, Photo, Pair, Sheet, Icon, Actions, Tile } from '../../field/UI'
 import { team, teams, nameOf, place, time, usePhoto, useRefresh } from '../../field/helpers'
 
 const label = {
@@ -13,31 +15,73 @@ const label = {
   verified: 'Done',
   rejected: 'Declined',
 }
-function rank(r: FieldReport) {
-  if (r.status === 'in_progress') return r.review_note ? 0 : 1
+type Task = FieldReport | WorkerJob
+function returned(r: Task) {
+  return 'review' in r ? r.review.state === 'returned' : !!r.review_note
+}
+function rank(r: Task) {
+  if (r.status === 'in_progress') return returned(r) ? 0 : 1
   return r.status === 'routed' ? 2 : r.status === 'resolved' ? 3 : 4
 }
 const groups = ['Returned', 'Working', 'Open', 'Awaiting confirmation', 'History']
-export default function DemoWorker() {
-  const [filter, filterBy] = useState(localStorage.getItem('kaputt.team') || '')
+// A completed job drops out of GET /worker/reports. Never silently replace an
+// open card with a different job, especially while someone is swiping.
+function DepartedJob({ id, back }: { id: number; back: () => void }) {
+  const { value, error } = useRefresh(() => api<ReportDetail>('/api/reports/' + id), String(id))
+  const done = value?.status === 'verified'
+  return (
+    <Deck moves={{ up: ['Queue', back] }}>
+      <Photo src={done ? value.photo_after_url || value.photo_before_url : null} />
+      <div className="shade" />
+      <div className="middle">
+        {done && (
+          <div className="badge verified">
+            <Icon id="check" />
+          </div>
+        )}
+        <h2>{done ? 'Done' : value || error ? 'Job no longer in your queue' : 'Checking job…'}</h2>
+        <button className="pill" onClick={back}>
+          Work queue
+        </button>
+      </div>
+      {done && (
+        <div className="caption">
+          <h1>{nameOf(value)}</h1>
+          <p>{place(value)}</p>
+        </div>
+      )}
+    </Deck>
+  )
+}
+
+export default function WorkerJobs() {
+  const filterKey = demoMode ? 'kaputt.team' : 'kaputt.worker.department'
+  const [filter, filterBy] = useState(localStorage.getItem(filterKey) || '')
   const [focus, show] = useState<number | undefined>(
     () => Number(new URLSearchParams(location.search).get('job')) || undefined,
   )
-  const [mode, view] = useState<'job' | 'queue' | 'camera' | 'proof' | 'compare'>('job')
+  const [mode, view] = useState<'job' | 'queue' | 'camera' | 'proof' | 'compare'>(
+    demoMode || focus ? 'job' : 'queue',
+  )
   const [modal, open] = useState(''),
     [busy, wait] = useState(''),
     [error, warn] = useState('')
   const [draft, setDraft] = useState<{ blob: Blob; attempt: string; id: number }>()
   const src = usePhoto(draft?.blob)
-  const list = useRefresh(
-    () => listDemo().then((rows) => rows.filter((j) => !filter || j.department === filter)),
+  const list = useRefresh<Task[]>(
+    () =>
+      !demoMode
+        ? listJobs(filter)
+        : listDemo().then((rows) => rows.filter((j) => !filter || j.department === filter)),
     filter,
     !busy && mode !== 'camera' && mode !== 'proof',
   )
   const jobs = [...(list.value || [])].sort((a, b) => rank(a) - rank(b))
-  const r = jobs.find((j) => j.id === focus) || jobs[0]
+  const r = jobs.find((j) => j.id === focus) || (demoMode ? jobs[0] : undefined)
+  const reviewNote = r && ('review' in r ? r.review.note : r.review_note)
   function queue() {
     open('')
+    show(undefined)
     view('queue')
     warn('')
     setDraft(undefined)
@@ -50,23 +94,22 @@ export default function DemoWorker() {
   }
   const menu = (
     <button className="pill" onClick={() => open('menu')}>
-      Worker · Demo
+      Worker · {demoMode ? 'Demo' : 'Live'}
       <Icon id="compare" />
     </button>
   )
   const options = modal === 'menu' && (
     <Sheet close={() => open('')}>
       <h2>Kaputt · Worker</h2>
-      <p>Demo jobs on this device</p>
+      <p>{demoMode ? 'Demo jobs on this device' : 'Jobs you take are linked to this browser.'}</p>
       <select
         aria-label="Department"
         value={filter}
         onChange={(e) => {
           const code = e.target.value
-          localStorage.setItem('kaputt.team', code)
+          localStorage.setItem(filterKey, code)
           filterBy(code)
           list.setValue([])
-          show(undefined)
           queue()
         }}
       >
@@ -78,12 +121,21 @@ export default function DemoWorker() {
         ))}
       </select>
       <button onClick={queue}>Work queue</button>
-      <a className="primary" href="/?demo=1">
+      <a className="primary" href={fieldPath('/')}>
         Reporter
       </a>
-      <a href="/worker">Browse live reports</a>
+      {demoMode ? (
+        <a href="/worker">Live work queue</a>
+      ) : (
+        <>
+          <a href="/worker/reports">Browse public reports</a>
+          <a href="/worker?demo=1">Try worker demo</a>
+        </>
+      )}
     </Sheet>
   )
+  if (!demoMode && mode !== 'queue' && focus && list.value && !r)
+    return <DepartedJob key={focus} id={focus} back={queue} />
   if (mode === 'queue' || !r)
     return (
       <>
@@ -93,13 +145,13 @@ export default function DemoWorker() {
             {menu}
           </div>
           {filter && <p>{team(filter)}</p>}
-          {list.error && <p role="alert">{list.error}</p>}
-          {!r && (
+          {(error || list.error) && <p role="alert">{error || list.error}</p>}
+          {!jobs.length && !list.error && (
             <div className="middle">
               <Icon id="grid" />
               <h2>{!list.value ? 'Connecting…' : 'No jobs yet'}</h2>
               <p>New reports will appear here.</p>
-              <a className="pill" href="/?demo=1">
+              <a className="pill" href={fieldPath('/')}>
                 Open reporter
               </a>
             </div>
@@ -123,8 +175,11 @@ export default function DemoWorker() {
         {options}
       </>
     )
-  const available = r.status === 'routed',
-    working = r.status === 'in_progress'
+  const available =
+      r.status === 'routed' &&
+      r.severity !== 'urgent' &&
+      (demoMode || ('assignment' in r && r.assignment === 'available')),
+    working = r.status === 'in_progress' && (demoMode || ('assignment' in r && r.assignment === 'mine'))
   const after = ['verified', 'resolved'].includes(r.status) ? r.photo_after_url : null
   function capture() {
     show(r.id)
@@ -144,12 +199,24 @@ export default function DemoWorker() {
     warn('')
     open('')
     try {
-      const result = await workerAction(r.id, status === 'proof' ? draft : undefined)
+      const result = demoMode
+        ? await workerAction(r.id, status === 'proof' ? draft : undefined)
+        : status === 'proof'
+          ? await submitProof(r.id, draft!)
+          : await claimJob(r.id)
       list.setValue((rows) => rows?.map((j) => (j.id === r.id ? result : j)))
 
       job(r.id)
     } catch (e) {
-      warn(String(e))
+      if (!demoMode && e instanceof ApiError && [403, 404, 409].includes(e.status)) {
+        queue()
+        list.setValue((rows) => rows?.filter((j) => j.id !== r.id))
+        warn(
+          e.code === 'already_claimed'
+            ? 'Another worker took this job.'
+            : 'This job changed. Check the queue.',
+        )
+      } else warn(String(e))
     } finally {
       wait('')
     }
@@ -158,7 +225,7 @@ export default function DemoWorker() {
     return (
       <Camera
         after
-        sample={r.sample ?? undefined}
+        sample={'sample' in r ? (r.sample ?? undefined) : undefined}
         reference={r.photo_before_url}
         exit={() => job(r.id)}
         shot={(blob) => {
@@ -207,14 +274,14 @@ export default function DemoWorker() {
           right: available || working ? [right, accept] : after ? ['Compare', compare] : undefined,
         }}
       >
-        <Photo src={after || r.photo_before_url} />
+        <Cover point={r} src={after || r.photo_before_url} />
         <div className="shade" />
         <header>
           {menu}
           <Tool icon="grid" label="Work queue" action={queue} />
         </header>
         <div className="caption">
-          <span className="tag">{r.review_note && working ? 'Returned' : label[r.status]}</span>
+          <span className="tag">{returned(r) && working ? 'Returned' : label[r.status]}</span>
           <h1>
             <button
               onClick={() => {
@@ -235,7 +302,7 @@ export default function DemoWorker() {
           >
             {place(r)} · {team(r.department)}
           </button>
-          {working && r.review_note && <p className="note">{r.review_note}</p>}
+          {working && reviewNote && <p className="note">{reviewNote}</p>}
         </div>
         {available || working ? (
           <Actions
@@ -251,12 +318,12 @@ export default function DemoWorker() {
               <Icon id="left" />
               Queue
             </button>
-            {r.status === 'resolved' && (
+            {demoMode && r.status === 'resolved' && (
               <a className="primary" href={'/reports/' + r.id + '/confirm?demo=1'}>
                 Review as reporter
               </a>
             )}
-            {after && r.status !== 'resolved' && (
+            {after && (!demoMode || r.status !== 'resolved') && (
               <button className="primary" onClick={compare}>
                 Compare
                 <Icon id="compare" />
@@ -283,7 +350,7 @@ export default function DemoWorker() {
             <Icon id="pin" />
           </a>
           <p>{r.description_ai}</p>
-          {r.review_note && <p>{r.review_note}</p>}
+          {reviewNote && <p>{reviewNote}</p>}
         </Sheet>
       )}
     </>

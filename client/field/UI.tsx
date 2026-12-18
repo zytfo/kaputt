@@ -236,11 +236,39 @@ export function Deck({
     </main>
   )
 }
+const icons = {
+  waste: 'M5 7h14m-11 0 1 14h6l1-14M10 4h4m-2 7v6',
+  lighting: 'M4 20h8M8 20V7a4 4 0 0 1 8 0m-4 4 2-4h4l2 4zM16 14v4m-3-4-2 2m8-2 2 2',
+  road: 'M4 21 9 3m6 0 5 18M12 5v2m0 4v3m0 4v3',
+  park: 'M12 2 6 10h3l-5 7h16l-5-7h3zM12 17v5',
+  other: 'M12 22S4 14 4 10a8 8 0 1 1 16 0c0 4-8 12-8 12M12 7v4m0 3v.1',
+}
+export function Cover({ point, src }: { point: Pick<Job, 'category'>; src?: string | null }) {
+  const [broken, setBroken] = useState<string>()
+  if (src && broken !== src)
+    return <img className="photo" src={src} alt="" draggable={false} onError={() => setBroken(src)} />
+  const category = (point.category || 'other') as keyof typeof icons
+  return (
+    <div className={'photo symbol ' + category}>
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.25"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden
+      >
+        <path d={icons[category]} />
+      </svg>
+    </div>
+  )
+}
 export function Tile({ job, open }: { job: Job; open: () => void }) {
   const [label, id] = states[job.status]
   return (
     <button className="tile" onClick={open}>
-      <Photo src={job.photo_before_url} />
+      <Cover point={job} src={job.photo_before_url} />
       <div className="tileTop">
         <span>{time(job.created_at)}</span>
         <i className={job.status} aria-label={label} title={label}>
