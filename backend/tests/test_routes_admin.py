@@ -116,6 +116,10 @@ async def test_unknown_provider_400(client, admin_headers):
     assert r.status_code == 400 and r.json()["code"] == "unknown_provider"
 
 
-async def test_health_lists_providers(client):
-    body = (await client.get("/api/health")).json()
-    assert body["providers"]["llm_vision"]["active"] == "fake"
+async def test_health_does_not_disclose_providers(client):
+    assert (await client.get("/api/health")).json() == {"ok": True}
+
+
+async def test_providers_visible_to_admin(client, admin_headers):
+    body = (await client.get("/api/admin/providers", headers=admin_headers)).json()
+    assert body["llm_vision"]["active"] == "fake"

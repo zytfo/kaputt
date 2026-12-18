@@ -1,11 +1,13 @@
-from contextlib import asynccontextmanager
+import asyncio
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from . import db, errors, providers
+from . import db, errors
 from .config import settings
+from .agent import follow_up
 from .routes import admin, reports
 from .spa import SpaStaticFiles, dist_dir
 
@@ -14,9 +16,14 @@ from .spa import SpaStaticFiles, dist_dir
 async def lifespan(_: FastAPI):
     await db.pool.open()
     await db.apply_schema()
+    task = asyncio.create_task(follow_up.scheduler()) if settings.run_scheduler else None
     try:
         yield
     finally:
+        if task:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
         await db.pool.close()
 
 
@@ -32,7 +39,7 @@ app.add_middleware(
 
 @app.get("/api/health")
 async def health():
-    return {"ok": True, "providers": providers.state()}
+    return {"ok": True}  # provider details only via the admin-protected /api/admin/providers
 
 
 app.include_router(admin.router)

@@ -3,10 +3,11 @@ from pydantic import UUID4
 
 from .. import db, repo
 from ..agent.pipeline import ReportIntake, create_report
+from ..agent.verify import verify_fix
 from ..config import settings
 from ..errors import ApiError
 from ..images import detect_image_type
-from ..models import MapPoint, ReportDetail, ReportSummary, Status, SubmitResult
+from ..models import MapPoint, ReportDetail, ReportSummary, Status, SubmitResult, VerifyResult
 
 router = APIRouter(prefix="/api")
 
@@ -70,3 +71,16 @@ def parse_bbox(bbox: str | None) -> tuple[float, float, float, float] | None:
 async def map_reports(bbox: str | None = None, status: list[Status] | None = Query(default=None)):
     async with db.pool.connection() as conn:
         return await repo.map_points(conn, parse_bbox(bbox), status)
+
+
+@router.post("/reports/{report_id}/verify", response_model=VerifyResult)
+async def verify(
+    report_id: int,
+    citizen_id: UUID4 = Form(),
+    photo: UploadFile = File(),
+    note: str | None = Form(default=None, max_length=500),
+):
+    data = await read_photo(photo)
+    if data is None:
+        raise ApiError(400, "missing_input", "photo is required")
+    return await verify_fix(report_id, str(citizen_id), data, note)

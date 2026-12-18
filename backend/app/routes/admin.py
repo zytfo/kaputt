@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Query, Response
 
 from .. import clock, db, providers, repo, seed
 from ..agent import status as report_status
+from ..agent.follow_up import run_follow_ups
 from ..agent.route import DEPARTMENT_LABEL, sla
 from ..auth import require_admin
 from ..config import settings
@@ -124,7 +125,7 @@ async def get_clock():
 @router.post("/clock/advance")
 async def advance_clock(body: AdvanceClockIn):
     c = await clock.advance(body.days)
-    return {"clock": c, "events": []}
+    return {"clock": c, "events": await run_follow_ups()}
 
 
 @router.get("/providers")

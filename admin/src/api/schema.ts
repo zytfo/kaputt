@@ -858,6 +858,8 @@ export interface operations {
                     citizen_id: string;
                     /** Format: binary */
                     photo: string;
+                    /** @description Optional, e.g. 'still broken' */
+                    note?: string;
                 };
             };
         };
@@ -953,6 +955,21 @@ export interface operations {
             };
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            /** @description The photo could not be checked right now (no LLM available); nothing changed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "detail": "could not check the photo right now; try again later",
+                     *       "code": "llm_unavailable"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     mapReports: {
@@ -1520,7 +1537,6 @@ export interface operations {
                 content: {
                     "application/json": {
                         ok: boolean;
-                        providers?: components["schemas"]["Providers"];
                     };
                 };
             };
