@@ -17,6 +17,9 @@ export type MapPoint = Schemas['MapPoint']
 export type VoiceStatus = Schemas['VoiceStatus']
 export type OpenCall = Schemas['OpenCall']
 export type VoiceRoom = Schemas['VoiceRoom']
+export type ChainTrail = Schemas['ChainTrail']
+export type ChainStats = Schemas['ChainStats']
+export type Proof = Schemas['Proof']
 
 export class ApiError extends Error {
   status: number

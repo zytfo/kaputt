@@ -9,6 +9,7 @@ import {
   type ReportEvent,
   type Stats,
 } from '../api/client'
+import { ChainRepairTimes } from '../components/ChainRecord'
 import ReportMap from '../components/ReportMap'
 import { departmentLabel, formatWhen } from '../labels'
 
@@ -217,6 +218,8 @@ export default function Operator() {
           </tbody>
         </table>
       )}
+
+      <ChainRepairTimes />
 
       <section className="providers">
         <h2>Providers</h2>

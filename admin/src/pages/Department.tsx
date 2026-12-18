@@ -5,10 +5,12 @@ import {
   type Department,
   type DepartmentCode,
   type OpenCall,
+  type Proof,
   type ReportDetail,
   type ReportSummary,
   type Status,
 } from '../api/client'
+import { ChainRecord } from '../components/ChainRecord'
 import IncomingCall from '../components/IncomingCall'
 import { DEPARTMENT_CODES, departmentLabel, formatWhen, statusLabel } from '../labels'
 
@@ -132,6 +134,12 @@ export default function Department() {
     setReports((prev) => prev?.map((row) => (row.id === next.id ? { ...row, ...next } : row)) ?? prev)
   }
 
+  function showMerged(kept: ReportDetail) {
+    if (kept.department && QUEUE_CODES.includes(kept.department)) setCode(kept.department)
+    setSelectedId(kept.id)
+    applyDetail(kept)
+  }
+
   const options = departments.length
     ? departments.filter((item) => QUEUE_CODES.includes(item.code))
     : DEPARTMENT_CODES.map((item) => ({ code: item, name: departmentLabel(item), open_count: 0 }))
@@ -202,30 +210,50 @@ export default function Department() {
           {!selectedId && <p className="muted">Select a report.</p>}
           {detailError && <p className="error">{detailError}</p>}
           {selectedId && !detail && !detailError && <p className="muted">Loading report…</p>}
-          {detail && <ReportDetailView detail={detail} onUpdated={applyDetail} />}
+          {detail && (
+            <ReportDetailView
+              detail={detail}
+              onUpdated={applyDetail}
+              onOpenReport={(id) => setSelectedId(id)}
+              onMerged={showMerged}
+            />
+          )}
         </section>
       </div>
     </main>
   )
 }
 
+const WORKER_EVENTS = new Set(['claimed', 'proof_submitted', 'review_returned'])
+const CLOSED = new Set<Status>(['resolved', 'verified', 'rejected'])
+const REVIEW_LABEL = { pending: 'Waiting for the reporter', returned: 'Reporter sent it back', confirmed: 'Reporter confirmed the fix' }
+
 function ReportDetailView({
   detail,
   onUpdated,
+  onOpenReport,
+  onMerged,
 }: {
   detail: ReportDetail
   onUpdated: (next: ReportDetail) => void
+  onOpenReport: (id: number) => void
+  onMerged: (kept: ReportDetail) => void
 }) {
   const [reason, setReason] = useState('')
+  const [mergeInto, setMergeInto] = useState('')
   const [actionError, setActionError] = useState<string | null>(null)
-  const [busy, setBusy] = useState<Status | 'route' | null>(null)
+  const [busy, setBusy] = useState<Status | 'route' | 'merge' | null>(null)
   const [routeTo, setRouteTo] = useState<DepartmentCode>('MA48')
   const canStart = detail.status === 'routed'
   const canClose = detail.status === 'routed' || detail.status === 'in_progress'
+  const canMerge = !CLOSED.has(detail.status) && detail.merged_into == null
   const needsRoute = detail.department == null || detail.department === 'OPERATOR' || detail.category === 'other'
+  const proofs = detail.proofs ?? []
+  const workerEvents = detail.events.filter((event) => WORKER_EVENTS.has(event.type))
 
   useEffect(() => {
     setReason(detail.rejection_reason ?? '')
+    setMergeInto('')
     setActionError(null)
   }, [detail.id, detail.rejection_reason])
 
@@ -245,6 +273,27 @@ function ReportDetailView({
         }),
       })
       onUpdated(next)
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function mergeReport() {
+    const into = Number(mergeInto)
+    if (!Number.isInteger(into) || into < 1) {
+      setActionError('Enter the id of the report to keep.')
+      return
+    }
+    setBusy('merge')
+    setActionError(null)
+    try {
+      const kept = await api<ReportDetail>(`/api/admin/reports/${detail.id}/merge`, {
+        method: 'POST',
+        body: JSON.stringify({ into_report_id: into }),
+      })
+      onMerged(kept)
     } catch (error) {
       setActionError(error instanceof Error ? error.message : String(error))
     } finally {
@@ -283,6 +332,15 @@ function ReportDetailView({
       </header>
 
       {detail.severity === 'urgent' && <p className="banner">Marked urgent. The citizen was shown the emergency number.</p>}
+      {detail.merged_into != null && (
+        <p className="banner">
+          Merged into #{detail.merged_into}.{' '}
+          <button type="button" className="ghost" onClick={() => onOpenReport(detail.merged_into!)}>
+            Open it
+          </button>
+        </p>
+      )}
+      {detail.assignee === 'worker' && <p className="banner">A worker took this job.</p>}
 
       <div className="photos">
         <figure>
@@ -315,6 +373,48 @@ function ReportDetailView({
             Verified on-chain
           </a>
         </p>
+      )}
+      <ChainRecord reportId={detail.id} />
+
+      {proofs.length > 0 && (
+        <>
+          <h3>Worker proofs</h3>
+          <div className="proofs">
+            {proofs.map((proof) => (
+              <ProofCard key={proof.id} proof={proof} />
+            ))}
+          </div>
+        </>
+      )}
+      {workerEvents.length > 0 && (
+        <>
+          <h3>Worker progress</h3>
+          <ol className="timeline">
+            {workerEvents.map((event) => (
+              <li key={event.id}>
+                <span className="muted">{formatWhen(event.created_at)}</span>
+                <span>{event.message}</span>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+
+      {canMerge && (
+        <div className="actions">
+          <label className="field">
+            Merge into report
+            <input
+              value={mergeInto}
+              onChange={(event) => setMergeInto(event.target.value)}
+              inputMode="numeric"
+              placeholder="Report id to keep"
+            />
+          </label>
+          <button type="button" disabled={busy != null} onClick={mergeReport}>
+            {busy === 'merge' ? 'Merging…' : 'Merge'}
+          </button>
+        </div>
       )}
 
       {needsRoute && (
@@ -383,5 +483,23 @@ function ReportDetailView({
         </>
       )}
     </article>
+  )
+}
+
+function ProofCard({ proof }: { proof: Proof }) {
+  return (
+    <figure>
+      <img src={proof.photo_url} alt="Photo a worker sent as proof" />
+      <figcaption>
+        {formatWhen(proof.created_at)}
+        <br />
+        {proof.ai_check
+          ? `AI: ${proof.ai_check.fixed ? 'looks fixed' : 'not fixed'}. ${proof.ai_check.reason}`
+          : 'No AI check yet.'}
+        <br />
+        {REVIEW_LABEL[proof.review]}
+        {proof.review_note ? ` — ${proof.review_note}` : ''}
+      </figcaption>
+    </figure>
   )
 }
