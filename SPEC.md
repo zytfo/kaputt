@@ -708,6 +708,9 @@ The backend dev is the bottleneck. To protect them:
 
 ## 12. Demo script (about 3 min)
 
+The current, detailed script with roles, a checklist and fallbacks is in [`DEMO.md`](DEMO.md).
+The outline below is the original plan.
+
 1. Take a photo of a "broken bin" (bring a prop). The live feed shows: classified → MA 48 → letter drafted → submitted.
 2. A teammate photographs the same bin → "duplicate merged, priority raised".
 3. Call from the stage: report a dead street light by voice → a pin appears on the map.
