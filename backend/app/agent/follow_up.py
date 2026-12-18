@@ -26,7 +26,7 @@ async def run_follow_ups() -> list[ReportEvent]:
                 due = await (await conn.execute(
                     """select r.id, r.reminders_sent, r.department, r.due_at, d.phone from reports r
                        left join departments d on d.code = r.department
-                       where r.status in ('routed', 'in_progress') and r.due_at <= %s
+                       where r.status in ('routed', 'in_progress') and r.due_at <= %s and r.assignee_worker_id is null
                        order by r.due_at""", (now,))).fetchall()
                 if not due:
                     break

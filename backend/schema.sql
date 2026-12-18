@@ -91,3 +91,21 @@ end $$ language plpgsql;
 drop trigger if exists report_events_notify on report_events;
 create trigger report_events_notify after insert on report_events
   for each row execute function notify_event();
+
+-- Worker app: a device-local worker claims a job, sends proof, the reporter reviews it.
+alter table reports add column if not exists assignee_worker_id text;
+alter table reports add column if not exists claimed_at timestamptz;
+
+create table if not exists proofs (
+  id          bigserial primary key,
+  report_id   bigint not null references reports(id),
+  worker_id   text not null,
+  attempt_id  uuid not null unique,     -- makes upload retries safe
+  photo_url   text not null,
+  ai_fixed    boolean,                  -- advisory check by the vision model; null if unavailable
+  ai_reason   text,
+  review      text not null default 'pending',   -- pending | returned | confirmed
+  review_note text,
+  created_at  timestamptz not null
+);
+create index if not exists proofs_report_idx on proofs (report_id, id);

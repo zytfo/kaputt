@@ -70,6 +70,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/worker/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Available jobs and the jobs I hold, mine first
+         * @description Available = `routed`, unclaimed, not urgent (hazards stay with qualified staff).
+         *     Mine = `in_progress` or `resolved` and claimed by this worker.
+         */
+        get: operations["workerJobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/worker/reports/{report_id}/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take a job (routed → in_progress)
+         * @description Atomic. Claiming again as the same worker is a no-op 200. While a worker holds the job,
+         *     the agent stops chasing the department.
+         */
+        post: operations["claimJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/worker/reports/{report_id}/proof": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send an after photo (in_progress → resolved); the reporter reviews it
+         * @description Assignee only. `attempt_id` makes retries safe: the same id returns the same proof.
+         *     The vision model adds an advisory `ai_check` (null when no model is available).
+         *     Emits `proof_submitted`, then `status_changed` and `verify_requested`.
+         */
+        post: operations["submitProof"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/{report_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The reporter confirms the worker's photo (→ verified) or returns the job (→ in_progress)
+         * @description Anyone subscribed to the report may review (merged duplicates included); the first
+         *     decision wins. `proof_id` must be the current pending proof. `/verify` stays the path
+         *     for a resident's own after photo when no worker is involved.
+         */
+        post: operations["reviewProof"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/map/reports": {
         parameters: {
             query?: never;
@@ -502,9 +588,9 @@ export interface components {
         /** @enum {string} */
         Source: "app" | "voice";
         /** @enum {string} */
-        Actor: "agent" | "citizen" | "department" | "operator";
+        Actor: "agent" | "citizen" | "department" | "operator" | "worker";
         /** @enum {string} */
-        EventType: "created" | "classified" | "routed" | "duplicate_merged" | "submitted" | "status_changed" | "reminder_sent" | "call_started" | "call_finished" | "verify_requested" | "verified" | "verify_failed" | "rejected" | "chain_anchored" | "reward_paid" | "error";
+        EventType: "created" | "classified" | "routed" | "duplicate_merged" | "submitted" | "status_changed" | "reminder_sent" | "call_started" | "call_finished" | "verify_requested" | "verified" | "verify_failed" | "rejected" | "chain_anchored" | "reward_paid" | "error" | "claimed" | "proof_submitted" | "review_returned";
         ReportSummary: {
             /** @example 1042 */
             id: number;
@@ -549,6 +635,13 @@ export interface components {
             letter_de?: string | null;
             photo_after_url?: string | null;
             rejection_reason?: string | null;
+            /**
+             * @description worker when a worker holds the job; the worker's id is never exposed
+             * @enum {string|null}
+             */
+            assignee?: "worker" | null;
+            /** @description Worker after photos, oldest first (earlier attempts are kept) */
+            proofs?: components["schemas"]["Proof"][];
             /** @description Timeline, oldest first */
             events: components["schemas"]["ReportEvent"][];
             calls: components["schemas"]["Call"][];
@@ -672,6 +765,38 @@ export interface components {
             llm_text: components["schemas"]["ProviderSlot"];
             voice: components["schemas"]["ProviderSlot"];
             chain: components["schemas"]["ProviderSlot"];
+        };
+        /** @description Advisory check by the vision model; the reporter decides */
+        AiCheck: {
+            fixed: boolean;
+            reason: string;
+        };
+        Proof: {
+            id: number;
+            /** @example /uploads/1042-proof-7.jpg */
+            photo_url: string;
+            /** Format: date-time */
+            created_at: string;
+            ai_check: components["schemas"]["AiCheck"] | null;
+            /** @enum {string} */
+            review: "pending" | "returned" | "confirmed";
+            /** @description The reporter's note when returned */
+            review_note: string | null;
+        };
+        /** @description A report as a job. No reporter identity or contact data. */
+        WorkerJob: components["schemas"]["ReportSummary"] & {
+            /** @enum {string} */
+            assignment: "available" | "mine";
+            /** Format: date-time */
+            claimed_at: string | null;
+            photo_after_url: string | null;
+            /** @description The latest proof */
+            proof: components["schemas"]["Proof"] | null;
+            review: {
+                /** @enum {string} */
+                state: "none" | "pending" | "returned" | "confirmed";
+                note: string | null;
+            };
         };
         VoiceRoom: {
             /** @example report-3f2a9c1b */
@@ -814,6 +939,8 @@ export interface components {
         };
     };
     parameters: {
+        /** @description Device-local worker UUID (v4), created once and kept on the device */
+        WorkerId: string;
         ReportId: number;
     };
     requestBodies: never;
@@ -1044,6 +1171,193 @@ export interface operations {
                      * @example {
                      *       "detail": "could not check the photo right now; try again later",
                      *       "code": "llm_unavailable"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    workerJobs: {
+        parameters: {
+            query?: {
+                department?: components["schemas"]["DepartmentCode"];
+            };
+            header: {
+                /** @description Device-local worker UUID (v4), created once and kept on the device */
+                "X-Worker-Id": components["parameters"]["WorkerId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerJob"][];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+        };
+    };
+    claimJob: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Device-local worker UUID (v4), created once and kept on the device */
+                "X-Worker-Id": components["parameters"]["WorkerId"];
+            };
+            path: {
+                report_id: components["parameters"]["ReportId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Claimed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerJob"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            /** @description `already_claimed` (another worker has it) or `invalid_transition` (not claimable) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "detail": "another worker already took this job",
+                     *       "code": "already_claimed"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    submitProof: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Device-local worker UUID (v4), created once and kept on the device */
+                "X-Worker-Id": components["parameters"]["WorkerId"];
+            };
+            path: {
+                report_id: components["parameters"]["ReportId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: uuid */
+                    attempt_id: string;
+                    /** Format: binary */
+                    photo: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Proof saved */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkerJob"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            /** @description Not the worker who took the job */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "detail": "only the worker who took the job can send proof",
+                     *       "code": "not_assignee"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+        };
+    };
+    reviewProof: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: components["parameters"]["ReportId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    citizen_id: string;
+                    proof_id: number;
+                    /** @enum {string} */
+                    decision: "confirm" | "reopen";
+                    /** @description Shown to the worker when returned */
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Reviewed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            /** @description Not one of the reporters */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "detail": "only people who reported this issue can review it",
+                     *       "code": "not_a_reporter"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            /** @description Already reviewed or replaced by a newer proof */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "detail": "this photo was already reviewed or replaced",
+                     *       "code": "stale_review"
                      *     }
                      */
                     "application/json": components["schemas"]["Error"];

@@ -10,7 +10,7 @@ from . import db, errors
 from .errors import ApiError
 from .config import BACKEND_DIR, settings
 from .agent import follow_up
-from .routes import admin, events, reports, voice
+from .routes import admin, events, reports, voice, worker
 from .spa import SpaStaticFiles, dist_dir
 
 
@@ -53,6 +53,7 @@ app.include_router(admin.router)
 app.include_router(reports.router)
 app.include_router(events.router)
 app.include_router(voice.router)
+app.include_router(worker.router)
 
 
 @app.get("/voice-test", include_in_schema=False)

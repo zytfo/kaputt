@@ -59,7 +59,8 @@ async def change(conn: AsyncConnection, report_id: int, new: str, actor: str,
                rejection_reason = coalesce(%s, rejection_reason)
            where id = %s""",
         (new, now, due, reason if new == "rejected" else None, report_id))
-    who = {"department": "Department", "agent": "Agent", "citizen": "Resident", "operator": "Operator"}[actor]
+    who = {"department": "Department", "agent": "Agent", "citizen": "Resident", "operator": "Operator",
+           "worker": "A worker"}[actor]
     await events.write(conn, report_id, "status_changed", actor, f"{who} marked the report {LABEL[new]}",
                        {"from": old, "to": new, "reason": reason})
     if new == "resolved":

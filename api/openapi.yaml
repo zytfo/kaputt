@@ -39,6 +39,8 @@ tags:
       token here and join the room with any LiveKit client (livekit-client / @livekit/components-react);
       the backend hosts Percept-1 in that room. The /api/voice/tools/* paths are deprecated:
       Percept-1 runs our tools in-process, so nothing calls them.
+  - name: worker
+    description: "Used by client/ (worker role): jobs, claims, proof; the reporter reviews"
   - name: shared
 
 paths:
@@ -205,6 +207,137 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
               example: { detail: "could not check the photo right now; try again later", code: "llm_unavailable" }
+
+  # ───────────────────────────── worker ─────────────────────────────
+  /api/worker/reports:
+    get:
+      tags: [worker]
+      operationId: workerJobs
+      summary: Available jobs and the jobs I hold, mine first
+      description: |
+        Available = `routed`, unclaimed, not urgent (hazards stay with qualified staff).
+        Mine = `in_progress` or `resolved` and claimed by this worker.
+      parameters:
+        - $ref: "#/components/parameters/WorkerId"
+        - name: department
+          in: query
+          schema: { $ref: "#/components/schemas/DepartmentCode" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/WorkerJob" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /api/worker/reports/{report_id}/claim:
+    post:
+      tags: [worker]
+      operationId: claimJob
+      summary: Take a job (routed → in_progress)
+      description: |
+        Atomic. Claiming again as the same worker is a no-op 200. While a worker holds the job,
+        the agent stops chasing the department.
+      parameters:
+        - $ref: "#/components/parameters/ReportId"
+        - $ref: "#/components/parameters/WorkerId"
+      responses:
+        "200":
+          description: Claimed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkerJob" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: "`already_claimed` (another worker has it) or `invalid_transition` (not claimable)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { detail: "another worker already took this job", code: already_claimed }
+
+  /api/worker/reports/{report_id}/proof:
+    post:
+      tags: [worker]
+      operationId: submitProof
+      summary: Send an after photo (in_progress → resolved); the reporter reviews it
+      description: |
+        Assignee only. `attempt_id` makes retries safe: the same id returns the same proof.
+        The vision model adds an advisory `ai_check` (null when no model is available).
+        Emits `proof_submitted`, then `status_changed` and `verify_requested`.
+      parameters:
+        - $ref: "#/components/parameters/ReportId"
+        - $ref: "#/components/parameters/WorkerId"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [attempt_id, photo]
+              properties:
+                attempt_id: { type: string, format: uuid }
+                photo: { type: string, format: binary }
+      responses:
+        "201":
+          description: Proof saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkerJob" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403":
+          description: Not the worker who took the job
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { detail: "only the worker who took the job can send proof", code: not_assignee }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+
+  /api/reports/{report_id}/review:
+    post:
+      tags: [citizen, worker]
+      operationId: reviewProof
+      summary: The reporter confirms the worker's photo (→ verified) or returns the job (→ in_progress)
+      description: |
+        Anyone subscribed to the report may review (merged duplicates included); the first
+        decision wins. `proof_id` must be the current pending proof. `/verify` stays the path
+        for a resident's own after photo when no worker is involved.
+      parameters:
+        - $ref: "#/components/parameters/ReportId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [citizen_id, proof_id, decision]
+              properties:
+                citizen_id: { type: string, format: uuid }
+                proof_id: { type: integer }
+                decision: { type: string, enum: [confirm, reopen] }
+                note: { type: string, maxLength: 500, description: "Shown to the worker when returned" }
+      responses:
+        "200":
+          description: Reviewed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReportDetail" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403":
+          description: Not one of the reporters
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { detail: "only people who reported this issue can review it", code: not_a_reporter }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: Already reviewed or replaced by a newer proof
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { detail: "this photo was already reviewed or replaced", code: stale_review }
 
   /api/map/reports:
     get:
@@ -782,6 +915,12 @@ components:
       description: Shared admin token (ADMIN_TOKEN on the backend). Required on every /api/admin/* call.
 
   parameters:
+    WorkerId:
+      name: X-Worker-Id
+      in: header
+      required: true
+      description: Device-local worker UUID (v4), created once and kept on the device
+      schema: { type: string, format: uuid }
     ReportId:
       name: report_id
       in: path
@@ -870,7 +1009,7 @@ components:
 
     Actor:
       type: string
-      enum: [agent, citizen, department, operator]
+      enum: [agent, citizen, department, operator, worker]
 
     EventType:
       type: string
@@ -891,6 +1030,9 @@ components:
         - chain_anchored
         - reward_paid
         - error
+        - claimed           # a worker took the job
+        - proof_submitted   # the worker sent an after photo (payload.proof_id)
+        - review_returned   # the reporter returned the job (payload.note)
 
     ReportSummary:
       type: object
@@ -925,6 +1067,14 @@ components:
             letter_de: { type: [string, "null"], description: Formal letter sent to the department }
             photo_after_url: { type: [string, "null"] }
             rejection_reason: { type: [string, "null"] }
+            assignee:
+              type: [string, "null"]
+              enum: [worker, null]
+              description: "worker when a worker holds the job; the worker's id is never exposed"
+            proofs:
+              type: array
+              description: Worker after photos, oldest first (earlier attempts are kept)
+              items: { $ref: "#/components/schemas/Proof" }
             events:
               type: array
               description: Timeline, oldest first
@@ -1068,6 +1218,45 @@ components:
         llm_text: { $ref: "#/components/schemas/ProviderSlot" }
         voice: { $ref: "#/components/schemas/ProviderSlot" }
         chain: { $ref: "#/components/schemas/ProviderSlot" }
+
+    AiCheck:
+      type: object
+      description: Advisory check by the vision model; the reporter decides
+      required: [fixed, reason]
+      properties:
+        fixed: { type: boolean }
+        reason: { type: string }
+
+    Proof:
+      type: object
+      required: [id, photo_url, created_at, ai_check, review, review_note]
+      properties:
+        id: { type: integer }
+        photo_url: { type: string, example: /uploads/1042-proof-7.jpg }
+        created_at: { type: string, format: date-time }
+        ai_check: { oneOf: [{ $ref: "#/components/schemas/AiCheck" }, { type: "null" }] }
+        review: { type: string, enum: [pending, returned, confirmed] }
+        review_note: { type: [string, "null"], description: The reporter's note when returned }
+
+    WorkerJob:
+      description: A report as a job. No reporter identity or contact data.
+      allOf:
+        - $ref: "#/components/schemas/ReportSummary"
+        - type: object
+          required: [assignment, claimed_at, photo_after_url, proof, review]
+          properties:
+            assignment: { type: string, enum: [available, mine] }
+            claimed_at: { type: [string, "null"], format: date-time }
+            photo_after_url: { type: [string, "null"] }
+            proof:
+              description: The latest proof
+              oneOf: [{ $ref: "#/components/schemas/Proof" }, { type: "null" }]
+            review:
+              type: object
+              required: [state, note]
+              properties:
+                state: { type: string, enum: [none, pending, returned, confirmed] }
+                note: { type: [string, "null"] }
 
     VoiceRoom:
       type: object

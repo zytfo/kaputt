@@ -3,7 +3,7 @@
 from psycopg import AsyncConnection
 
 from .errors import ApiError
-from .models import Call, ChainRef, MapPoint, ReportDetail, ReportEvent, ReportSummary
+from .models import AiCheck, Call, ChainRef, MapPoint, Proof, ReportDetail, ReportEvent, ReportSummary
 
 EXPLORER_TX_URL = "https://testnet.snowtrace.io/tx/"
 
@@ -30,8 +30,11 @@ async def get_detail(conn: AsyncConnection, report_id: int) -> ReportDetail:
     calls = await (await conn.execute(
         "select * from calls where report_id = %s order by id", (report_id,))).fetchall()
     return ReportDetail(
-        **{k: v for k, v in row.items() if k in ReportDetail.model_fields and k not in ("events", "calls")},
+        **{k: v for k, v in row.items()
+           if k in ReportDetail.model_fields and k not in ("events", "calls", "proofs", "assignee")},
         chain=_chain(row),
+        assignee="worker" if row.get("assignee_worker_id") else None,
+        proofs=await proofs_for(conn, report_id),
         events=[ReportEvent(**e) for e in events],
         calls=[Call(**c) for c in calls],
     )
@@ -58,3 +61,16 @@ async def map_points(conn: AsyncConnection, bbox: tuple[float, float, float, flo
         f"select {REPORT_COLUMNS} from reports r {'where ' + ' and '.join(where) if where else ''}",
         params)).fetchall()
     return [MapPoint(**{k: v for k, v in r.items() if k in MapPoint.model_fields}) for r in rows]
+
+
+def proof_from_row(p) -> Proof:
+    return Proof(id=p["id"], photo_url=p["photo_url"], created_at=p["created_at"], review=p["review"],
+                 review_note=p["review_note"],
+                 ai_check=AiCheck(fixed=p["ai_fixed"], reason=p["ai_reason"] or "")
+                 if p["ai_fixed"] is not None else None)
+
+
+async def proofs_for(conn: AsyncConnection, report_id: int) -> list[Proof]:
+    rows = await (await conn.execute(
+        "select * from proofs where report_id = %s order by id", (report_id,))).fetchall()
+    return [proof_from_row(p) for p in rows]

@@ -3,19 +3,20 @@
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import UUID4, BaseModel, Field
 
 Status = Literal["new", "routed", "in_progress", "resolved", "verified", "rejected"]
 Category = Literal["waste", "road", "lighting", "park", "other"]
 DepartmentCode = Literal["MA48", "MA28", "MA33", "MA42", "OPERATOR"]
 Severity = Literal["low", "medium", "high", "urgent"]
 Source = Literal["app", "voice"]
-Actor = Literal["agent", "citizen", "department", "operator"]
+Actor = Literal["agent", "citizen", "department", "operator", "worker"]
 Language = Literal["de", "en"]
 EventType = Literal[
     "created", "classified", "routed", "duplicate_merged", "submitted", "status_changed",
     "reminder_sent", "call_started", "call_finished", "verify_requested", "verified",
     "verify_failed", "rejected", "chain_anchored", "reward_paid", "error",
+    "claimed", "proof_submitted", "review_returned",
 ]
 
 
@@ -66,13 +67,49 @@ class ReportSummary(BaseModel):
     chain: ChainRef | None = None
 
 
+class AiCheck(BaseModel):
+    fixed: bool
+    reason: str
+
+
+class Proof(BaseModel):
+    id: int
+    photo_url: str
+    created_at: datetime
+    ai_check: AiCheck | None = None
+    review: Literal["pending", "returned", "confirmed"]
+    review_note: str | None = None
+
+
 class ReportDetail(ReportSummary):
     description_raw: str | None = None
     letter_de: str | None = None
     photo_after_url: str | None = None
     rejection_reason: str | None = None
+    assignee: Literal["worker"] | None = None  # who holds the job; never the worker's id
+    proofs: list[Proof] = []
     events: list[ReportEvent] = []
     calls: list[Call] = []
+
+
+class JobReview(BaseModel):
+    state: Literal["none", "pending", "returned", "confirmed"]
+    note: str | None = None
+
+
+class WorkerJob(ReportSummary):
+    assignment: Literal["available", "mine"]
+    claimed_at: datetime | None = None
+    photo_after_url: str | None = None
+    proof: Proof | None = None
+    review: JobReview
+
+
+class ReviewIn(BaseModel):
+    citizen_id: UUID4
+    proof_id: int
+    decision: Literal["confirm", "reopen"]
+    note: str | None = Field(default=None, max_length=500)
 
 
 class Emergency(BaseModel):
