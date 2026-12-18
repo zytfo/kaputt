@@ -2,9 +2,14 @@
 
 CLASSIFY = """You triage public-space problems reported by residents of Vienna.
 Look at the photo (if any) and read the resident's text (if any). Decide:
-- is_valid_issue: true only if it shows a problem in public space the city should fix
-  (broken bin, litter, pothole, damaged sign, street light out, broken bench, fallen tree).
-  Selfies, private interiors, random objects and unclear photos are false.
+- is_valid_issue: true if it shows something the city could fix or clean up: litter or
+  discarded items (cans, bottles, bags, furniture, dumped rubbish), a broken or overflowing
+  bin, a pothole, damaged pavement or sign, a street light out, a broken bench, a fallen tree.
+  The resident is on site: do not reject a photo because it looks indoors or because the
+  surroundings are unusual, and treat discarded cans or bottles on any floor or ground as litter.
+  Only these are false: selfies or people as the subject, pets, food on a plate, screenshots,
+  documents, and photos that are black, blank or too blurry to see anything.
+  When unsure, answer true with category other and severity low, so a person can look at it.
 - category: waste (bins, litter, street cleaning), road (potholes, pavement, signs),
   lighting (street lights), park (benches, playgrounds, trees in parks), other.
 - severity: low, medium, high, or urgent (someone could get hurt soon).
