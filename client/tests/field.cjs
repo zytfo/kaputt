@@ -1,11 +1,6 @@
 const { chromium } = require('playwright'),
   assert = require('node:assert')
-const base = process.env.KAPUTT_URL || 'http://127.0.0.1:8000',
-  token = process.env.ADMIN_TOKEN
-assert(
-  token && process.env.KAPUTT_TEST_DEMO === 'yes',
-  'Use only an isolated demo database. Set ADMIN_TOKEN and KAPUTT_TEST_DEMO=yes.',
-)
+const base = process.env.KAPUTT_URL || 'http://127.0.0.1:8000'
 const log = []
 async function swipe(p, x1, x2, y = 345, y2 = y) {
   await p.mouse.move(x1, y)
@@ -20,13 +15,17 @@ const snap = (p, name) =>
 const btn = (p, name) => p.getByRole('button', { name, exact: true })
 async function run() {
   const browser = await chromium.launch({ channel: process.env.CHANNEL })
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  })
   const setup = async () => {
-    let p = await browser.newPage({
-      viewport: { width: 390, height: 844 },
-      hasTouch: true,
-      isMobile: true,
+    const p = await context.newPage()
+    p.on('request', (req) => {
+      if (new URL(req.url()).pathname.startsWith('/api/')) log.push('Unexpected request ' + req.url())
     })
-    p.setDefaultTimeout(5800)
+    p.setDefaultTimeout(8000)
     p.on('pageerror', (e) => log.push(e.message))
     p.on('console', (e) => {
       if (e.type() === 'error') log.push(e.text() + ' ' + e.location().url)
@@ -36,12 +35,7 @@ async function run() {
   const r = await setup(),
     c = await setup()
   try {
-    await r.goto(base)
-    const open = await r.request.get(
-      base + '/api/admin/reports?status=routed&status=in_progress&status=resolved',
-      { headers: { 'X-Admin-Token': token } },
-    )
-    assert(open.ok() && !(await open.json()).length, 'Start with no open jobs')
+    await r.goto(base + '/?demo=1')
     await r.waitForSelector('img.photo')
     await snap(r, 'k0')
     await btn(r, 'Take photo').tap()
@@ -56,14 +50,12 @@ async function run() {
     await r.getByLabel('Issue title').fill('Overflowing bin')
     await btn(r, 'Save').click()
     await swipe(r, 54, 300)
-    await r.waitForURL(/reports\/\d+$/)
+    await r.waitForURL(/reports\/\d+\?demo=1$/)
     const id = r.url().split('/').pop()
     console.log('Submitted', id)
     await btn(r, 'My reports').waitFor()
     await snap(r, 'k2')
-    await c.goto(base + '/admin/department')
-    await c.getByLabel('Admin token').fill(token)
-    await btn(c, 'Sign in').click()
+    await c.goto(new URL(await r.getByRole('link', { name: 'Worker' }).getAttribute('href'), base).href)
     await btn(c, 'Work queue').click()
     await snap(c, 'kQ')
     const job = c.locator('.tile').filter({ hasText: 'Overflowing bin' }).first()
@@ -82,7 +74,7 @@ async function run() {
     await swipe(c, 195, 310, 420)
     assert(await c.locator('input[type=range]').evaluate((e) => e.valueAsNumber > 65))
     await swipe(c, 55, 310, 550)
-    await btn(c, 'Compare').waitFor()
+    await c.getByText('Review as reporter').waitFor()
     await btn(r, 'Review fix').tap()
     await btn(r, 'Confirm fix').waitFor()
     await snap(r, 'k6')
@@ -103,6 +95,11 @@ async function run() {
     await swipe(r, 90, 90, 600, 310)
     await r.waitForSelector('.tile')
     await snap(r, 'k8')
+    assert.equal(await r.locator('.tile').count(), 6)
+    await swipe(r, 310, 40)
+    assert.equal(await r.locator('.tile').count(), 1)
+    await swipe(r, 40, 310)
+    assert.equal(await r.locator('.tile').count(), 6)
     await swipe(r, 90, 90, 600, 310)
     await btn(r, 'Take photo').waitFor()
     assert.deepEqual(log, [])

@@ -1,10 +1,11 @@
+import { demoReport, reviewDemo } from '../api/demo'
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { api, type ReportDetail, type VerifyResult } from '../api/client'
 import { getCitizenId } from '../citizen'
 import { Actions, Deck, Pair, Sheet, Tool } from '../../field/UI'
 import { Camera } from '../../field/Camera'
-import type { Review } from '../api/field'
+import { demoMode, fieldPath, type Review } from '../api/field'
 import { useRefresh, usePhoto } from '../../field/helpers'
 export default function ConfirmFix() {
   const { id } = useParams(),
@@ -14,13 +15,13 @@ export default function ConfirmFix() {
     [failure, warn] = useState(''),
     [note, set] = useState<string>()
   const { value: r, error } = useRefresh(
-    () => api<ReportDetail & { proof_id?: string | null }>(path),
+    () => (demoMode ? demoReport(Number(id)) : api<ReportDetail & { proof_id?: string | null }>(path)),
     path,
     !busy && note === undefined,
   )
   const [capture, stage] = useState<Blob>()
   const captured = usePhoto(capture)
-  const back = () => go('/reports/' + id, { replace: true })
+  const back = () => go(fieldPath('/reports/' + id), { replace: true })
   const citizen_id = getCitizenId()
   async function save(file?: Blob, review?: Review) {
     if (busy) return
@@ -35,10 +36,11 @@ export default function ConfirmFix() {
         const result = await api<VerifyResult>(path + '/verify', { method: 'POST', body })
         message = result.reason
       } else {
-        await api(path + '/review', { method: 'POST', body: JSON.stringify(review) })
+        if (demoMode && review) await reviewDemo(Number(id), review)
+        else await api(path + '/review', { method: 'POST', body: JSON.stringify(review) })
         message = review?.decision === 'confirm' ? 'Fix confirmed' : 'Returned to crew'
       }
-      go('/reports/' + id, { replace: true, state: { message } })
+      go(fieldPath('/reports/' + id), { replace: true, state: { message } })
     } catch (e) {
       warn(String(e))
     } finally {

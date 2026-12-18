@@ -8,19 +8,10 @@ import { team, usePhoto } from '../../field/helpers'
 import { MapContainer, TileLayer, CircleMarker, useMapEvents } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
 type Point = { lat: number; lng: number }
-import { previewEnabled, type Preview } from '../api/field'
+import { demoMode, fieldPath, sampleTeams, previewEnabled, type Preview } from '../api/field'
 import scenes from '../../field/samples.json'
 type Sample = (typeof scenes)[number]
-const sampleTeams = {
-  waste: 'MA48',
-  road: 'MA28',
-  lighting: 'MA33',
-  park: 'MA42',
-  other: 'OPERATOR',
-} as const
-const demoParam = new URLSearchParams(location.search).get('demo')
-if (demoParam !== null) sessionStorage.setItem('kaputt.demo', demoParam)
-
+import { submitDemo, listDemo } from '../api/demo'
 function Pin({ onPick }: { onPick: (p: Point) => void }) {
   useMapEvents({ click: (e) => onPick({ lat: e.latlng.lat, lng: e.latlng.lng }) })
   return null
@@ -87,9 +78,7 @@ function Location({
 }
 export default function Report() {
   const go = useNavigate()
-  const [samples, setSamples] = useState<Sample[]>(
-    sessionStorage.getItem('kaputt.demo') === '1' ? scenes : [],
-  )
+  const [samples, setSamples] = useState<Sample[]>(demoMode ? scenes.slice(0, 3) : [])
   const [index, setIndex] = useState(Number(localStorage.getItem('kaputt.scene') || 0))
   const [photo, setPhoto] = useState<Blob>()
   const [scene, setScene] = useState<Sample>()
@@ -105,8 +94,14 @@ export default function Report() {
   const src = usePhoto(photo)
   const available = samples[index % samples.length]
   const candidate = preview?.choices[choice]
-  const gallery = () => go('/reports')
+  const gallery = () => go(fieldPath('/reports'))
   useEffect(() => {
+    if (demoMode) {
+      listDemo()
+        .then((rows) => setSamples(scenes.filter((s) => !rows.some((r) => r.sample === s.photo))))
+        .catch((e) => warn(String(e)))
+      return
+    }
     if (!previewEnabled) return
     api<Sample[]>('/api/samples')
       .then(setSamples)
@@ -148,7 +143,7 @@ export default function Report() {
     return f
   }
   async function analyze(file: Blob, s?: Sample, hint = '') {
-    if (!previewEnabled) {
+    if (demoMode || !previewEnabled) {
       const department = s ? sampleTeams[s.category as keyof typeof sampleTeams] : undefined
       setPreview({
         dangerous: false,
@@ -192,13 +187,15 @@ export default function Report() {
     }
     if (title) f.set('text', title)
     try {
-      const result = await api<SubmitResult>('/api/reports', { method: 'POST', body: f })
+      const result: Pick<SubmitResult, 'report' | 'message' | 'emergency'> = demoMode
+        ? await submitDemo(photo, title, point, scene)
+        : await api<SubmitResult>('/api/reports', { method: 'POST', body: f })
       if (!result.report) {
         warn(result.message)
         return
       }
-      if (scene) next()
-      go('/reports/' + result.report.id, {
+      if (scene && !demoMode) next()
+      go(fieldPath('/reports/' + result.report.id), {
         replace: true,
         state: { message: result.message, emergency: result.emergency },
       })
@@ -218,11 +215,15 @@ export default function Report() {
           key={index}
           sample={available?.photo}
           message={
-            available
-              ? undefined
-              : previewEnabled
-                ? 'Photos are uploaded for suggestions'
-                : 'Kaputt classifies the photo when you send'
+            demoMode
+              ? available
+                ? 'Device demo · Swipe left for another photo'
+                : 'Device demo · Photos stay in this browser'
+              : available
+                ? undefined
+                : previewEnabled
+                  ? 'Photos are uploaded for suggestions'
+                  : 'Kaputt classifies the photo when you send'
           }
           cycle={next}
           exit={gallery}
@@ -244,24 +245,18 @@ export default function Report() {
           <Sheet close={() => open('')}>
             <h2>Kaputt</h2>
             <p>
-              {previewEnabled
-                ? 'Photos are uploaded for suggestions.'
-                : 'Kaputt classifies your photo when you send it.'}{' '}
+              {demoMode
+                ? 'Device demo · Photos and jobs stay in this browser.'
+                : previewEnabled
+                  ? 'Photos are uploaded for suggestions.'
+                  : 'Kaputt classifies your photo when you send it.'}{' '}
               Reports go to simulated departments.
             </p>
             <button className="primary" onClick={gallery}>
               My reports
             </button>
-            <button
-              onClick={() => {
-                const enabled = !samples.length
-                sessionStorage.setItem('kaputt.demo', enabled ? '1' : '0')
-                setSamples(enabled ? scenes : [])
-                open('')
-              }}
-            >
-              {samples.length ? 'Use my camera' : 'Try sample photos'}
-            </button>
+            <a href={fieldPath('/worker')}>Worker</a>
+            <a href={demoMode ? '/' : '/?demo=1'}>{demoMode ? 'Exit demo' : 'Try device demo'}</a>
           </Sheet>
         )}
       </>
@@ -366,7 +361,7 @@ export default function Report() {
               if (!t) return
               edit(t)
               open('')
-              if (previewEnabled && !scene && t !== title) void analyze(photo, undefined, t)
+              if (!demoMode && previewEnabled && !scene && t !== title) void analyze(photo, undefined, t)
             }}
           >
             <input

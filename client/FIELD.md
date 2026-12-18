@@ -1,32 +1,54 @@
-# Kaputt · Reporter handoff
+# Kaputt · Reporter and worker apps
 
-This branch changes only client/. It targets main at 463071f and keeps the team's BACKEND_URL proxy, OpenAPI file and generated types. The submitted photo and GPS go through the existing multipart endpoint. There are no new environment requirements.
+**Both experiences belong to client/.** The government monitoring UI lives in admin/ and remains separate. Worker clients never use an admin token or call admin endpoints.
 
-## Try it
+## Try it now
 
-Run `npm ci` in client, then `BACKEND_URL=https://your-backend.example npm run dev` with the team's actual backend URL, or `npm run dev` for localhost:8000. Use an HTTPS frontend on phones. Only send staged photos to the shared demo. Submitted reports really enter the mock department queue.
+Run `npm ci && npm run dev` from client. For a live backend set BACKEND_URL in the shell before starting Vite. Use localhost or HTTPS on phones.
 
-- Open `/?demo=1` for sample scenes or choose **Kaputt → Try sample photos**. Swipe left before capture to switch scenes. Tap the shutter, swipe left for another staged guess, tap the title to edit, swipe right to send. Down retakes. Open `/?demo=0` for your own camera.
-- Real photos use the camera or library, optional note and GPS or a map pin. Main classifies on submission. No preview requests go to main by default. Sample guesses and coordinates are local fixtures. The server owns the final category, title and department.
-- On the returned report, left and right browse reports. Up opens the album. Down returns to capture. Tap the caption for history. Swipe horizontally through the album and up for the camera.
-- With main, staff set a job to resolved. The citizen takes the after-photo, compares the pair, and sends to the existing verify endpoint. A worker-supplied photo with a proof ID enables the alternative confirm or return flow below.
+| Entry | Behavior |
+|---|---|
+| `/?demo=1` | On-device walkthrough with nine staged photo pairs. Six start in the album and three are available for new reports. No backend required. |
+| `/worker?demo=1` | Worker queue and completion flow for the same local dataset. Use a second tab in the same browser profile and origin, or switch roles on one screen. |
+| `/` | Reporter connected to the existing Kaputt API. Real photos go to the server on submission. The model classifies at submission unless preview support is enabled. |
+| `/worker` | Device demo until the dedicated worker API is enabled. Never uses the monitoring console. |
 
-## Artur · Backend coordination
+### Walkthrough
 
-The client already works with citizen intake, detail, list and verify. It refreshes visible screens every 2.5 seconds. Please coordinate these additive extensions before enabling the full worker-proof walkthrough. No existing contracts need to change meaning.
+1. Open `/?demo=1`, tap the shutter, swipe left to cycle suggested titles, tap a title to edit, then swipe right to send. Down retakes. The sent photo stays open.
+2. Tap Worker on that report. Swipe right to take the job. Left skips other open jobs locally. Up opens the queue. Tap a location for directions.
+3. Choose After photo. Hold the original inset to match the angle. Take a photo and move the divider. Swipe left to retake or right to send proof.
+4. Choose Review as reporter. Swipe left on the photo to return the job with a note, repeat the proof step, then swipe right to confirm. Dragging the divider never decides a case.
+5. On a submitted report tap the caption for history. Swipe horizontally between reports, down to capture, up to the album. The album shows six tiles on phones or eight on wide screens. Swipe up for the camera.
 
-1. Optional preview. POST /api/reports/preview multipart citizen_id, photo, optional text and sample index. Return `{dangerous, choices:[{title,department,selection}]}`. Bind each opaque selection to the citizen and photo, expire it and accept optional selection and title on POST /api/reports. No writes on preview. Preserve safety and deduplication. Build client with VITE_FIELD_PREVIEW=true only when supported. Optional GET /api/samples follows client/field/samples.json.
-2. Worker proof. POST /api/admin/reports/{id}/proof multipart photo and attempt UUID. Require in_progress. Save the unique attempt, set photo_after_url and proof_id, transition to resolved and notify subscribers. Retry of the same attempt should be safe.
-3. Citizen review. POST /api/reports/{id}/review JSON citizen_id, proof_id, decision confirm or reopen, optional note. Check subscription and current proof under a row lock. Confirm moves to verified. Reopen moves to in_progress with review_note. Reject a stale decision with 409. Preserve old attempts. The optional shape is isolated in src/api/field.ts until the contract lands.
+Demo photos and status changes persist in IndexedDB for the current origin only. Use staged data. A fresh browser profile starts a new walkthrough. Real reports and the local demo are isolated. In live mode the current backend supports citizen after-photo verification through /verify. Staged guesses, local job claims and proof decisions never change live reports.
 
-## Polina · Department UI integration
+## Ownership and integration
 
-Keep admin login and the operator dashboard. Use the existing department queue and status routes. Swipe right to take, left to skip locally, up to see the queue. Show active and returned jobs first. Keep rejection separate with a reason. Until proof upload lands, use the existing resolved action to request a citizen photo.
+**Client team** owns capture, proposed guesses, submission, album, worker queue, claim, after-photo capture, proof and comparison. Shared controls are in field/. Routes are in src/pages/. Foreground screens refresh every 2.5 seconds.
 
-Reusable pieces live in client/field. Camera supports live, library, native file input, matching sample index, and holding the original as a reference. Deck handles directional gestures and keyboard controls. Pair owns the divider. Actions and Tile provide the same tap targets and photo layout as the reporter. For a direct cross-app import, install both apps, dedupe React in Vite, allow ../client/field, and include that directory in admin's app tsconfig. Scope the field stylesheet to crew screens if the dashboard has its own theme.
+**Polina · Government monitoring** owns admin/. No worker screens, credentials or job actions need to be added to the monitoring UI for this branch. Existing statuses remain meaningful. Resolved awaits verification, verified is final, and an unsuccessful review returns to in_progress.
 
-## Validation
+**Artur · Backend** owns authorization, routing, assignment and persistence. The following additions are proposals. Keep the existing contract and citizen /verify behavior. Coordinate the worker principal and scoped session before enabling VITE_WORKER_API=true. Proposed shapes are isolated in src/api/field.ts until the contract lands. Regenerate types once agreed.
 
-Run `npm run build` and `npm run lint`. Test with a separate staff session. Confirm a duplicate opens the existing report, a retake never files, a swipe on the divider never submits, and a completed job persists after reload.
+| Operation | Suggested behavior |
+|---|---|
+| GET /api/worker/reports | Only authorized available or assigned jobs. Return a redacted report list with optional proof_id, photo_after_url and review_note. Optional department filter and limit. Exclude reporter identity and contact information. |
+| POST /api/worker/reports/{id}/claim | Atomically claim a routed job for the authenticated worker. Return updated job or 409. |
+| POST /api/worker/reports/{id}/proof | Multipart photo and attempt UUID. Require current assignment. Persist a unique proof, set resolved, return updated job. Make retries safe. |
+| POST /api/reports/{id}/review | JSON citizen_id, proof_id, decision confirm or reopen, optional note. Check subscription and pending proof under lock. Confirm moves to verified, reopen to in_progress with review_note. Reject stale decisions. |
+| POST /api/reports/preview | Optional future photo analysis before submission. Multipart citizen_id, photo and optional text. Return dangerous and choices with title, department and opaque selection. Bind each selection to the citizen and photo, expire it, and accept optional selection and title on POST /api/reports. No writes on preview. |
 
-The optional client/tests/field.cjs walkthrough is for the proposed two-sided integration only. It needs the crew screens, the above extensions, VITE_FIELD_PREVIEW=true, demo samples, a clean disposable database, Playwright and Chromium. Run with KAPUTT_TEST_DEMO=yes, ADMIN_TOKEN and KAPUTT_URL set to that isolated instance. Never target the team's shared backend with this test.
+Keep VITE_FIELD_PREVIEW unset until preview exists. With the current backend, the client uses the standard multipart submission, editable note, optional manual map pin, server-provided title and routing, emergency messages, duplicate handling, and citizen verification. The local demo uses neither feature flag. A public volunteer feed requires explicit task eligibility and restricted location access.
+
+## Checks
+
+Run `npm run build` and `npm run lint`. With Vite running, install Playwright locally and run the two-tab smoke test from client. It uses a fresh browser context and fails on unexpected API calls.
+
+~~~sh
+npm install --no-save --package-lock=false playwright
+npx playwright install chromium
+KAPUTT_URL=http://localhost:5173 node tests/field.cjs
+~~~
+
+Set CHANNEL=chrome to use installed Chrome. SHOTS is an optional screenshot directory.

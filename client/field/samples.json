@@ -1,11 +1,7 @@
 [
   {
     "photo": 0,
-    "candidates": [
-      "Overflowing bin",
-      "Loose litter",
-      "Damaged bin"
-    ],
+    "candidates": ["Overflowing bin", "Loose litter", "Damaged bin"],
     "place": "Stadtpark",
     "lat": 48.204,
     "lng": 16.38,
@@ -13,11 +9,7 @@
   },
   {
     "photo": 1,
-    "candidates": [
-      "Broken bench",
-      "Missing seat slats",
-      "Damaged paint"
-    ],
+    "candidates": ["Broken bench", "Missing seat slats", "Damaged paint"],
     "place": "Volksgarten",
     "lat": 48.208,
     "lng": 16.36,
@@ -25,11 +17,7 @@
   },
   {
     "photo": 2,
-    "candidates": [
-      "Pothole",
-      "Cracked pavement",
-      "Uneven road"
-    ],
+    "candidates": ["Pothole", "Cracked pavement", "Uneven road"],
     "place": "Schottenring",
     "lat": 48.216,
     "lng": 16.37,
@@ -37,11 +25,7 @@
   },
   {
     "photo": 3,
-    "candidates": [
-      "Streetlight out",
-      "Damaged lamp",
-      "Flickering light"
-    ],
+    "candidates": ["Streetlight out", "Damaged lamp", "Flickering light"],
     "place": "Am Hof",
     "lat": 48.211,
     "lng": 16.368,
@@ -49,11 +33,7 @@
   },
   {
     "photo": 4,
-    "candidates": [
-      "Dumped cardboard",
-      "Blocked sidewalk",
-      "Missed collection"
-    ],
+    "candidates": ["Dumped cardboard", "Blocked sidewalk", "Missed collection"],
     "place": "Spittelberg",
     "lat": 48.202,
     "lng": 16.355,
@@ -61,11 +41,7 @@
   },
   {
     "photo": 5,
-    "candidates": [
-      "Bent bollard",
-      "Loose bollard",
-      "Obstructed walkway"
-    ],
+    "candidates": ["Bent bollard", "Loose bollard", "Obstructed walkway"],
     "place": "Karlsplatz",
     "lat": 48.2,
     "lng": 16.37,
@@ -73,11 +49,7 @@
   },
   {
     "photo": 6,
-    "candidates": [
-      "Abandoned bike",
-      "Missing wheel",
-      "Broken lock"
-    ],
+    "candidates": ["Abandoned bike", "Missing wheel", "Broken lock"],
     "place": "Burggasse",
     "lat": 48.204,
     "lng": 16.344,
@@ -85,11 +57,7 @@
   },
   {
     "photo": 7,
-    "candidates": [
-      "Fallen branch",
-      "Blocked footpath",
-      "Damaged tree"
-    ],
+    "candidates": ["Fallen branch", "Blocked footpath", "Damaged tree"],
     "place": "Prater",
     "lat": 48.217,
     "lng": 16.397,
@@ -97,11 +65,7 @@
   },
   {
     "photo": 8,
-    "candidates": [
-      "Graffiti",
-      "Damaged wall",
-      "Paint stains"
-    ],
+    "candidates": ["Graffiti", "Damaged wall", "Paint stains"],
     "place": "Josefstadt",
     "lat": 48.192,
     "lng": 16.355,

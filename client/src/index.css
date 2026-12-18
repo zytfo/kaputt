@@ -28,3 +28,46 @@ form {
 .meta svg {
   width: 16px;
 }
+.queue {
+  padding: var(--top) 0 var(--bottom);
+  max-width: 1220px;
+  margin: auto;
+}
+.toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 16px;
+  position: sticky;
+  top: 0;
+  background: #101114;
+  z-index: 3;
+}
+.queue h3,
+.queue > p {
+  margin: 16px;
+}
+.queue h3 small {
+  opacity: 0.7;
+  margin-left: 6px;
+}
+.workTiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(45vw, 235px), 1fr));
+  gap: 2px;
+}
+.workTiles .tile {
+  aspect-ratio: 3/4;
+}
+.note {
+  overflow-wrap: anywhere;
+  max-height: 14vh;
+  overflow: auto;
+  background: #111b;
+  padding: 8px 14px;
+  border-radius: 12px;
+}
+summary {
+  cursor: pointer;
+  padding: 12px 0;
+}

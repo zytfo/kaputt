@@ -1,3 +1,5 @@
+import { demoMode, fieldPath } from '../api/field'
+import { listDemo, demoReport } from '../api/demo'
 import { useEffect, useState } from 'react'
 import { useParams, useLocation, useNavigate } from 'react-router-dom'
 import { api, type ReportSummary, type ReportDetail } from '../api/client'
@@ -32,7 +34,7 @@ export default function MyReports() {
     go = useNavigate(),
     loc = useLocation()
   const { value: list, error } = useRefresh(
-    () => api<ReportSummary[]>('/api/reports?citizen_id=' + getCitizenId()),
+    () => (demoMode ? listDemo() : api<ReportSummary[]>('/api/reports?citizen_id=' + getCitizenId())),
     'album',
   )
   const [info, show] = useState(false)
@@ -41,7 +43,7 @@ export default function MyReports() {
   const size = usePageSize()
   const index = list?.findIndex((r) => r.id === Number(id)) ?? -1
   const { value: detail, error: detailError } = useRefresh(
-    () => api<ReportDetail>('/api/reports/' + id),
+    () => (demoMode ? demoReport(Number(id)) : api<ReportDetail>('/api/reports/' + id)),
     id || '',
     index >= 0,
   )
@@ -51,9 +53,10 @@ export default function MyReports() {
     const t = setTimeout(() => dismiss(loc.key), 3200)
     return () => clearTimeout(t)
   }, [loc.key])
-  const camera = () => go('/')
-  const album = () => go('/reports', { state: { page: Math.max(0, Math.floor(index / size)) } })
-  const open = (job: ReportSummary) => go('/reports/' + job.id, { replace: !!id })
+  const camera = () => go(fieldPath('/'))
+  const album = () =>
+    go(fieldPath('/reports'), { state: { page: Math.max(0, Math.floor(index / size)) } })
+  const open = (job: ReportSummary) => go(fieldPath('/reports/' + job.id), { replace: !!id })
   if (!list || list.length === 0 || (id && !r))
     return (
       <Deck moves={{ up: ['Camera', camera] }}>
@@ -93,7 +96,7 @@ export default function MyReports() {
         {grid(p)}
         <footer>
           {waiting.length ? (
-            <button onClick={() => go('/reports/' + waiting[0].id + '/confirm')}>
+            <button onClick={() => go(fieldPath('/reports/' + waiting[0].id + '/confirm'))}>
               Review · {waiting.length}
             </button>
           ) : (
@@ -121,7 +124,7 @@ export default function MyReports() {
   if (!r) return null
   const next = list[index + 1],
     prev = list[index - 1],
-    review = () => go('/reports/' + id + '/confirm')
+    review = () => go(fieldPath('/reports/' + id + '/confirm'))
   const [label, icon] = states[r.status]
   const compare =
     r.status === 'resolved' || (r.status === 'verified' && detail?.id === r.id && detail.photo_after_url)
@@ -145,6 +148,11 @@ export default function MyReports() {
         />
         <div className="shade" />
         <header>
+          {demoMode && (
+            <a className="pill" href={'/worker?demo=1&job=' + id}>
+              Worker
+            </a>
+          )}
           <Tool style="center" icon="camera" label="Camera" action={camera} />
         </header>
         <div className="middle">
