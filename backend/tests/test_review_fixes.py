@@ -219,3 +219,25 @@ def test_verify_prompt_marks_note_untrusted():
     from app.agent import prompts
 
     assert "untrusted" in prompts.VERIFY and "<resident_text>" in prompts.VERIFY
+
+
+# Security review: decompression bomb
+def _bomb_png() -> bytes:
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("1", (12000, 12000)).save(buf, "PNG")  # 144 MP, tiny on disk
+    return buf.getvalue()
+
+
+async def test_pixel_bomb_is_rejected_at_upload(client):
+    r = await client.post("/api/reports", data={"citizen_id": str(uuid.uuid4()), "lat": "48.2", "lng": "16.3"},
+                          files={"photo": ("bomb.png", _bomb_png(), "image/png")})
+    assert r.status_code == 400 and r.json()["code"] == "image_too_large"
+
+
+def test_for_llm_never_decodes_a_bomb():
+    from app.images import ImageRejected, for_llm
+
+    with pytest.raises(ImageRejected):
+        for_llm(_bomb_png() + b"\0" * 4_000_000)  # over the byte threshold, so it would be decoded

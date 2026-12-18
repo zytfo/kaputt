@@ -6,7 +6,7 @@ from ..agent.pipeline import ReportIntake, create_report
 from ..agent.verify import verify_fix
 from ..config import settings
 from ..errors import ApiError
-from ..images import detect_image_type
+from ..images import ImageRejected, check_pixels, detect_image_type
 from ..models import MapPoint, ReportDetail, ReportSummary, Status, SubmitResult, VerifyResult
 
 router = APIRouter(prefix="/api")
@@ -23,6 +23,10 @@ async def read_photo(photo: UploadFile | None) -> bytes | None:
         return None
     if detect_image_type(data) is None:
         raise ApiError(400, "not_an_image", "photo must be a JPEG, PNG or WebP image")
+    try:
+        check_pixels(data)
+    except ImageRejected:
+        raise ApiError(400, "image_too_large", "photo has too many pixels; please send a normal photo")
     return data
 
 
