@@ -1,28 +1,35 @@
-# Kaputt backend on a server that already runs Postgres (with PostGIS).
+# Kaputt backend + its own Postgres (PostGIS) on one server.
 #   cp deploy/backend.env.example deploy/backend.env   # fill in, never commit
 #   docker compose -f deploy/compose.yml up -d --build
-#   nginx: see deploy/nginx.conf
+#   nginx on the host: see deploy/nginx.conf
 services:
+  db:
+    image: postgis/postgis:16-3.4      # creates the postgis extension in POSTGRES_DB on first start
+    restart: unless-stopped
+    env_file: backend.env              # POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    # no ports: reachable only from the backend container
+
   backend:
     build:
       context: ..
       dockerfile: backend/Dockerfile
     restart: unless-stopped
-    env_file: backend.env
+    env_file: backend.env              # DATABASE_URL points at db:5432
+    depends_on:
+      db:
+        condition: service_healthy
     volumes:
       - uploads:/data/uploads
     ports:
-      - "127.0.0.1:8000:8000"   # nginx on the host proxies to it (deploy/nginx.conf); not open to the internet
-    extra_hosts:
-      - "host.docker.internal:host-gateway"   # Postgres on the host: use this name in DATABASE_URL
-    # Postgres in another compose project instead: join its network and use its service name.
-    # networks: [db]
-
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"   # nginx on the host proxies here; not public
 
 volumes:
+  pgdata:
   uploads:
-
-# networks:
-#   db:
-#     external: true
-#     name: <the network of your Postgres compose project>
