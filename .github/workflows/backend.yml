@@ -1,0 +1,74 @@
+# Backend CI/CD: tests on every push and pull request; on main, deploy to the team server
+# over SSH (git pull + docker compose up). Deploy runs only once the server is configured:
+#   repo variables: DEPLOY_HOST, DEPLOY_USER, DEPLOY_PATH (default ~/kaputt), DEPLOY_PROXY_NETWORK
+#   repo secrets:   DEPLOY_SSH_KEY (private key, its public half in the server's authorized_keys),
+#                   DEPLOY_KNOWN_HOSTS (output of: ssh-keyscan <host>)
+name: Backend
+
+on:
+  push:
+    branches: [main]
+    paths: ["backend/**", "chain/KaputtRegistry.json", "deploy/**", ".github/workflows/backend.yml"]
+  pull_request:
+    paths: ["backend/**", "chain/KaputtRegistry.json", ".github/workflows/backend.yml"]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: kaputt
+          POSTGRES_PASSWORD: kaputt
+          POSTGRES_DB: kaputt_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U kaputt -d kaputt_test"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql://kaputt:kaputt@localhost:5432/kaputt_test
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: uv sync --frozen
+      - run: uv run pytest -q
+
+  deploy:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.DEPLOY_HOST != ''
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-backend
+      cancel-in-progress: false
+    env:
+      HOST: ${{ vars.DEPLOY_HOST }}
+      USER: ${{ vars.DEPLOY_USER }}
+      DIR: ${{ vars.DEPLOY_PATH || '~/kaputt' }}
+      NET: ${{ vars.DEPLOY_PROXY_NETWORK || 'market_network' }}
+    steps:
+      - name: SSH key
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+      - name: Pull and restart
+        run: |
+          ssh -i ~/.ssh/id_deploy "$USER@$HOST" \
+            "set -e; cd $DIR; git pull -q --ff-only origin main; cd deploy; \
+             PROXY_NETWORK=$NET docker compose -f compose.yml -f compose.proxy.yml up -d --build backend; \
+             docker image prune -f >/dev/null"
+      - name: Health check
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS https://kaputt-api.wildpost.win/api/health; then exit 0; fi
+            sleep 5
+          done
+          echo "backend did not come up"; exit 1
