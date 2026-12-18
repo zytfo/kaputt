@@ -29,17 +29,16 @@ export default function ConfirmFix() {
     warn('')
     try {
       let message = ''
-      if (file) {
+      if (!demoMode && file) {
         const body = new FormData()
         body.set('photo', file, 'after.jpg')
         body.set('citizen_id', citizen_id)
         const result = await api<VerifyResult>(path + '/verify', { method: 'POST', body })
         message = result.reason
-      } else {
-        if (demoMode && review) await reviewDemo(Number(id), review)
-        else await api(path + '/review', { method: 'POST', body: JSON.stringify(review) })
+      } else if (demoMode && review) {
+        await reviewDemo(Number(id), review)
         message = review?.decision === 'confirm' ? 'Fix confirmed' : 'Returned to crew'
-      }
+      } else return
       go(fieldPath('/reports/' + id), { replace: true, state: { message } })
     } catch (e) {
       warn(String(e))
@@ -68,7 +67,7 @@ export default function ConfirmFix() {
       </Deck>
     )
   }
-  if (!r.photo_after_url || (!r.proof_id && r.status === 'resolved'))
+  if (!r.photo_after_url || (!demoMode && r.status === 'resolved'))
     return busy ? (
       <div className="loading">{busy}</div>
     ) : (
@@ -80,7 +79,7 @@ export default function ConfirmFix() {
         shot={(file) => stage(file)}
       />
     )
-  const pending = r.status === 'resolved'
+  const pending = demoMode && r.status === 'resolved' && !!r.proof_id
   const confirm = () => save(undefined, { citizen_id, proof_id: r.proof_id!, decision: 'confirm' })
   const reopen = () => set('')
   return (

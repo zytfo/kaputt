@@ -1,308 +1,272 @@
 import { useState } from 'react'
-import {
-  demoMode,
-  type FieldReport as ReportDetail,
-  type FieldReport as ReportSummary,
-} from '../api/field'
-import { api } from '../api/client'
-import { listDemo, workerAction } from '../api/demo'
-import { Camera } from '../../field/Camera'
-import { Deck, Tool, Photo, Pair, Sheet, Icon, Actions, Tile } from '../../field/UI'
-import { team, teams, nameOf, place, time, usePhoto, useRefresh } from '../../field/helpers'
+import { useSearchParams } from 'react-router-dom'
+import { Deck, Icon, Pair, Sheet, Tool } from '../../field/UI'
+import { states, team, time, usePageSize } from '../../field/helpers'
+import { usePublicReports, usePublicPhotos, type Point } from '../api/publicReports'
 
-const label = {
-  new: 'Incoming',
+const icons = {
+  waste: 'M5 7h14m-11 0 1 14h6l1-14M10 4h4m-2 7v6',
+  lighting: 'M4 20h8M8 20V7a4 4 0 0 1 8 0m-4 4 2-4h4l2 4zM16 14v4m-3-4-2 2m8-2 2 2',
+  road: 'M4 21 9 3m6 0 5 18M12 5v2m0 4v3m0 4v3',
+  park: 'M12 2 6 10h3l-5 7h16l-5-7h3zM12 17v5',
+  other: 'M12 22S4 14 4 10a8 8 0 1 1 16 0c0 4-8 12-8 12M12 7v4m0 3v.1',
+}
+const labels = {
+  new: 'New',
   routed: 'Open',
-  in_progress: 'Working',
-  resolved: 'Awaiting confirmation',
+  in_progress: 'In progress',
+  resolved: 'Awaiting verification',
   verified: 'Done',
   rejected: 'Declined',
 }
-function rank(r: ReportSummary) {
-  if (r.status === 'in_progress') return r.review_note ? 0 : 1
-  return r.status === 'routed' ? 2 : r.status === 'resolved' ? 3 : 4
+function Cover({ point, src }: { point: Point; src?: string | null }) {
+  const [broken, setBroken] = useState<string>()
+  if (src && broken !== src)
+    return <img className="photo" src={src} alt="" draggable={false} onError={() => setBroken(src)} />
+  const category = point.category || 'other'
+  return (
+    <div className={'photo symbol ' + category}>
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.25"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden
+      >
+        <path d={icons[category]} />
+      </svg>
+    </div>
+  )
 }
-const groups = ['Returned', 'Working', 'Open', 'Awaiting confirmation', 'History']
 export default function Worker() {
-  const [filter, filterBy] = useState(localStorage.getItem('kaputt.team') || '')
-  const [focus, show] = useState<number | undefined>(
-    () => Number(new URLSearchParams(location.search).get('job')) || undefined,
-  )
-  const [mode, view] = useState<'job' | 'queue' | 'camera' | 'proof' | 'compare'>('job')
-  const [modal, open] = useState(''),
-    [busy, wait] = useState(''),
-    [error, warn] = useState('')
-  const [draft, setDraft] = useState<{ blob: Blob; attempt: string; id: number }>()
-  const src = usePhoto(draft?.blob)
-  const path = '/api/worker/reports'
-  const list = useRefresh(
-    () =>
-      demoMode
-        ? listDemo().then((rows) => rows.filter((j) => !filter || j.department === filter))
-        : api<ReportSummary[]>(path + '?limit=500' + (filter ? '&department=' + filter : '')),
-    filter,
-    !busy && mode !== 'camera' && mode !== 'proof',
-  )
-  const jobs = [...(list.value || [])].sort((a, b) => rank(a) - rank(b))
-  const r = jobs.find((j) => j.id === focus) || jobs[0]
-  function queue() {
-    open('')
-    view('queue')
-    warn('')
-    setDraft(undefined)
+  const { points, error, retry } = usePublicReports()
+  const [query, setQuery] = useSearchParams()
+  const [panel, setPanel] = useState<'menu' | 'details'>()
+  const [compare, setCompare] = useState(false)
+  const size = usePageSize()
+  const status = query.get('status') || ''
+  const filter = Object.hasOwn(labels, status) ? status : ''
+  const rows = points?.filter((p) => !filter || filter === p.status) || []
+  const index = rows.findIndex((p) => p.id === Number(query.get('job')))
+  const current = rows[index]
+  const total = Math.ceil(rows.length / size)
+  const page = Math.max(0, Math.min(Number(query.get('page')) | 0, total - 1))
+  const slice = (n: number) => rows.slice(n * size, (n + 1) * size)
+  const photos = usePublicPhotos(current ? rows.slice(Math.max(0, index - 1), index + 2) : slice(page))
+  const detail = current && photos.details(current)
+  function open(p: Point) {
+    setCompare(false)
+    setQuery({ status: filter, job: String(p.id) }, { replace: !!current })
   }
-  function job(id: number) {
-    show(id)
-    view('job')
-    warn('')
-    setDraft(undefined)
+  function album(n: number) {
+    setCompare(false)
+    setQuery({ status: filter, page: String(n) }, { replace: true })
   }
+  const back = () => album(Math.floor(index / size))
   const menu = (
-    <button className="pill" onClick={() => open('menu')}>
-      {demoMode ? 'Worker · Demo' : 'Worker'}
+    <button className="pill" onClick={() => setPanel('menu')}>
+      Worker · Live
       <Icon id="compare" />
     </button>
   )
-  const options = modal === 'menu' && (
-    <Sheet close={() => open('')}>
-      <h2>Kaputt · Worker</h2>
-      <p>{demoMode ? 'Demo jobs on this device' : 'Assigned service area'}</p>
+  const sheet = panel === 'menu' && (
+    <Sheet close={() => setPanel(undefined)}>
+      <h2>Live reports</h2>
+      <p>Browse only. Claiming jobs and sending proof are available in the device demo.</p>
       <select
-        aria-label="Department"
+        aria-label="Status"
         value={filter}
         onChange={(e) => {
-          const code = e.target.value
-          localStorage.setItem('kaputt.team', code)
-          filterBy(code)
-          list.setValue([])
-          show(undefined)
-          queue()
+          setQuery({ status: e.target.value }, { replace: true })
+          setPanel(undefined)
         }}
       >
-        <option value="">All departments</option>
-        {Object.entries(teams).map(([id, t]) => (
+        <option value="">All statuses</option>
+        {Object.entries(labels).map(([id, label]) => (
           <option key={id} value={id}>
-            {id} · {t}
+            {label}
           </option>
         ))}
       </select>
-      <button onClick={queue}>Work queue</button>
-      <a className="primary" href={demoMode ? '/?demo=1' : '/'}>
-        Reporter
+      <a className="primary" href="/worker?demo=1">
+        Try worker demo
       </a>
-      {demoMode && <a href="/">Exit demo</a>}
+      <a href="/">Reporter</a>
     </Sheet>
   )
-  if (mode === 'queue' || !r)
+  const warning = error && (
+    <button aria-live="polite" className="toast alert" onClick={retry}>
+      {points ? 'Showing saved results. ' : ''}
+      {error} · Retry
+    </button>
+  )
+  function cover(p: Point) {
+    const d = photos.details(p)
+    return (
+      <Cover point={p} src={(p.status === 'verified' && d?.photo_after_url) || d?.photo_before_url} />
+    )
+  }
+  function grid(n: number) {
+    return (
+      <div className="album liveAlbum">
+        <div className="tiles">
+          {slice(n).map((p) => {
+            const d = photos.details(p)
+            return (
+              <button className="tile" key={p.id} onClick={() => open(p)}>
+                {cover(p)}
+                <div className="tileTop">
+                  <span>{d ? time(d.created_at) : '#' + p.id}</span>
+                  <i className={p.status} aria-label={labels[p.status]} title={labels[p.status]}>
+                    <Icon id={states[p.status][1]} />
+                  </i>
+                </div>
+                <div className="tileText">
+                  <b>{p.title || 'Report #' + p.id}</b>
+                  <small>{d?.address?.split(',')[0] || labels[p.status]}</small>
+                </div>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    )
+  }
+  if (!current) {
+    const next = () => album(page + 1),
+      prev = () => album(page - 1)
     return (
       <>
-        <main className="queue">
-          <div className="toolbar">
-            <h2>Work queue</h2>
+        <Deck
+          key={page + filter}
+          moves={{
+            left: page < total - 1 ? ['Next', next, grid(page + 1)] : undefined,
+            right: page > 0 ? ['Previous', prev, grid(page - 1)] : undefined,
+          }}
+        >
+          {grid(page)}
+          <header className="liveHead">
+            <h2>{labels[filter as Point['status']] || 'Reports'}</h2>
             {menu}
-          </div>
-          {filter && <p>{team(filter)}</p>}
-          {list.error && <p role="alert">{list.error}</p>}
-          {!r && (
+          </header>
+          {!rows.length && (
             <div className="middle">
               <Icon id="grid" />
-              <h2>{!list.value ? 'Connecting…' : 'No jobs yet'}</h2>
-              <p>New reports will appear here.</p>
-              <a className="pill" href={demoMode ? '/?demo=1' : '/'}>
-                Open reporter
-              </a>
+              <h2>{error ? 'Offline' : points ? 'No reports yet' : 'Loading…'}</h2>
+              {filter && <button onClick={() => setQuery({})}>Show all reports</button>}
             </div>
           )}
-          {groups.map((title, i) => {
-            const rows = jobs.filter((j) => rank(j) === i)
-            return rows.length ? (
-              <section key={i}>
-                <h3>
-                  {title} <small>{rows.length}</small>
-                </h3>
-                <div className="workTiles">
-                  {rows.map((j) => (
-                    <Tile key={j.id} job={j} open={() => job(j.id)} />
-                  ))}
-                </div>
-              </section>
-            ) : null
-          })}
-        </main>
-        {options}
+          {total > 0 && (
+            <footer>
+              <button disabled={!page} aria-label="Previous page" onClick={prev}>
+                <Icon id="left" />
+              </button>
+              <small>
+                Read only · {page + 1} / {total}
+              </small>
+              <button disabled={page === total - 1} aria-label="Next page" onClick={next}>
+                <Icon id="right" />
+              </button>
+            </footer>
+          )}
+          {warning}
+        </Deck>
+        {sheet}
       </>
     )
-  const available = r.status === 'routed',
-    working = r.status === 'in_progress'
-  const after = ['verified', 'resolved'].includes(r.status) ? r.photo_after_url : null
-  function capture() {
-    show(r.id)
-    view('camera')
-    warn('')
-    setDraft(undefined)
   }
-  function skip() {
-    const next = jobs.findIndex((j) => j.id === r.id) + 1
-    if (available && jobs[next]?.status === 'routed') job(jobs[next].id)
-    else queue()
-  }
-  async function update(status: 'in_progress' | 'proof') {
-    if (busy) return
-    const data = new FormData()
-    if (status === 'proof') {
-      if (!draft || draft.id !== r.id) return
-      data.set('photo', draft.blob, 'after.jpg')
-      data.set('attempt', draft.attempt)
-    }
-    wait(status === 'proof' ? 'Sending proof' : status === 'in_progress' ? 'Taking job' : 'Updating job')
-    warn('')
-    open('')
-    try {
-      const result = demoMode
-        ? await workerAction(r.id, status === 'proof' ? draft : undefined)
-        : await api<ReportDetail>(path + '/' + r.id + (status === 'proof' ? '/proof' : '/claim'), {
-            method: 'POST',
-            body: status === 'proof' ? data : undefined,
-          })
-      list.setValue((rows) => rows?.map((j) => (j.id === r.id ? result : j)))
-
-      job(r.id)
-    } catch (e) {
-      warn(String(e))
-    } finally {
-      wait('')
-    }
-  }
-  if (mode === 'camera')
+  const prev = rows[index - 1],
+    next = rows[index + 1]
+  if (compare && detail?.photo_after_url && detail.photo_before_url)
     return (
-      <Camera
-        after
-        sample={r.sample ?? undefined}
-        reference={r.photo_before_url}
-        exit={() => job(r.id)}
-        shot={(blob) => {
-          setDraft({ id: r.id, attempt: crypto.randomUUID(), blob })
-          view('proof')
-        }}
-      />
-    )
-  const proof = mode === 'proof'
-  if (proof || (mode === 'compare' && after)) {
-    const accept = () => update('proof')
-    return (
-      <Deck
-        busy={busy}
-        moves={{
-          left: proof ? ['Retake', capture] : undefined,
-          right: proof ? ['Send proof', accept] : undefined,
-          up: proof ? undefined : ['Queue', queue],
-        }}
-      >
-        <Pair key={draft?.attempt || r.id} job={r} after={proof ? src : after!} />
+      <Deck moves={{ up: ['Reports', back] }}>
+        <Pair job={{ ...current, ...detail }} after={detail.photo_after_url} />
         <header>
-          <Tool icon="back" label="Back to job" action={() => job(r.id)} />
+          <Tool icon="back" label="Back to report" action={() => setCompare(false)} />
         </header>
-        {proof && (
-          <Actions left="Retake" right="Send proof" cancel={capture} accept={accept} icon="send" />
-        )}
-        {error && <div className="toast alert">{error}</div>}
+        {warning}
       </Deck>
     )
-  }
-  const accept = () => (available ? update('in_progress') : capture())
-  const right = available ? 'Take job' : 'After photo'
-  const compare = () => {
-    show(r.id)
-    view('compare')
-  }
+  const title = current.title || 'Report #' + current.id
   return (
     <>
       <Deck
-        key={r.id}
-        busy={busy}
+        key={current.id}
         moves={{
-          up: ['Queue', queue],
-          left: [available ? 'Skip' : 'Queue', skip],
-          right: available || working ? [right, accept] : after ? ['Compare', compare] : undefined,
+          up: ['Reports', back],
+          left: next ? ['Next', () => open(next), cover(next)] : undefined,
+          right: prev ? ['Previous', () => open(prev), cover(prev)] : undefined,
         }}
       >
-        <Photo src={after || r.photo_before_url} />
+        {cover(current)}
         <div className="shade" />
         <header>
           {menu}
-          <Tool icon="grid" label="Work queue" action={queue} />
+          <Tool icon="grid" label="All reports" action={back} />
         </header>
         <div className="caption">
-          <span className="tag">{r.review_note && working ? 'Returned' : label[r.status]}</span>
+          <span className="tag">
+            {labels[current.status]}
+            {detail?.severity === 'urgent' ? ' · Urgent' : ''}
+          </span>
           <h1>
-            <button
-              onClick={() => {
-                show(r.id)
-                open('details')
-              }}
-            >
-              {nameOf(r)}
-            </button>
+            <button onClick={() => setPanel('details')}>{title}</button>
           </h1>
-          <p>{time(r.created_at)}</p>
-          <button
-            className="meta"
-            onClick={() => {
-              show(r.id)
-              open('details')
-            }}
-          >
-            {place(r)} · {team(r.department)}
-          </button>
-          {working && r.review_note && <p className="note">{r.review_note}</p>}
-        </div>
-        {available || working ? (
-          <Actions
-            left={available ? 'Skip' : 'Queue'}
-            right={right}
-            accept={accept}
-            cancel={skip}
-            icon={available ? 'check' : 'camera'}
-          />
-        ) : (
-          <footer>
-            <button onClick={queue}>
-              <Icon id="left" />
-              Queue
-            </button>
-            {demoMode && r.status === 'resolved' && (
-              <a className="primary" href={'/reports/' + r.id + '/confirm?demo=1'}>
-                Review as reporter
-              </a>
-            )}
-            {after && (!demoMode || r.status !== 'resolved') && (
-              <button className="primary" onClick={compare}>
-                Compare
-                <Icon id="compare" />
+          {detail ? (
+            <>
+              <p>{time(detail.created_at)}</p>
+              <button className="meta" onClick={() => setPanel('details')}>
+                {[detail.address?.split(',')[0], team(detail.department)].filter(Boolean).join(' · ')}
               </button>
-            )}
-          </footer>
-        )}
-        {(error || list.error) && <div className="toast alert">{error || list.error}</div>}
+            </>
+          ) : detail === null ? (
+            <button className="pill" onClick={photos.retry}>
+              Retry details
+            </button>
+          ) : (
+            <p>Loading…</p>
+          )}
+        </div>
+        <footer>
+          <button disabled={!prev} aria-label="Previous report" onClick={() => open(prev)}>
+            <Icon id="left" />
+          </button>
+          {detail?.photo_after_url && detail.photo_before_url ? (
+            <button className="pill" onClick={() => setCompare(true)}>
+              Compare
+              <Icon id="compare" />
+            </button>
+          ) : (
+            <button className="pill" onClick={() => setPanel('details')}>
+              Details
+            </button>
+          )}
+          <button disabled={!next} aria-label="Next report" onClick={() => open(next)}>
+            <Icon id="right" />
+          </button>
+        </footer>
+        {warning}
       </Deck>
-      {options}
-      {modal === 'details' && (
-        <Sheet close={() => open('')}>
-          <h2>{nameOf(r)}</h2>
+      {sheet}
+      {panel === 'details' && (
+        <Sheet close={() => setPanel(undefined)}>
+          <h2>{title}</h2>
           <p>
-            {r.address} · {team(r.department)}
+            {labels[current.status]} · #{current.id}
           </p>
+          {detail?.description_ai && <p>{detail.description_ai}</p>}
+          <p>{detail?.address || current.lat.toFixed(5) + ', ' + current.lng.toFixed(5)}</p>
           <a
             className="primary"
-            href={'https://maps.apple.com/?daddr=' + r.lat + ',' + r.lng}
+            href={'https://maps.apple.com/?daddr=' + current.lat + ',' + current.lng}
             target="_blank"
             rel="noreferrer"
           >
             Directions
             <Icon id="pin" />
           </a>
-          <p>{r.description_ai}</p>
-          {r.review_note && <p>{r.review_note}</p>}
         </Sheet>
       )}
     </>

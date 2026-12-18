@@ -1,4 +1,6 @@
 import { BrowserRouter, Route, Routes, Navigate } from 'react-router-dom'
+import { demoMode } from './api/field'
+import DemoWorker from './pages/DemoWorker'
 import Worker from './pages/Worker'
 import Report from './pages/Report'
 import MyReports from './pages/MyReports'
@@ -7,7 +9,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/worker" element={<Worker />} />
+        <Route path="/worker" element={demoMode ? <DemoWorker /> : <Worker />} />
         <Route path="/" element={<Report />} />
         <Route path="/reports" element={<MyReports />} />
         <Route path="/reports/:id" element={<MyReports />} />

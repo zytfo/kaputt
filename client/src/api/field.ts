@@ -18,10 +18,7 @@ export type FieldReport = Schemas['ReportDetail'] & {
   sample?: number | null
   review_note?: string | null
 }
-export const workerEnabled = import.meta.env.VITE_WORKER_API === 'true'
-export const demoMode =
-  new URLSearchParams(location.search).get('demo') === '1' ||
-  (location.pathname === '/worker' && !workerEnabled)
+export const demoMode = new URLSearchParams(location.search).get('demo') === '1'
 export const sampleTeams = {
   waste: 'MA48',
   road: 'MA28',

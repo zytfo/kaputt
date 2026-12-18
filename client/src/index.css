@@ -71,3 +71,37 @@ summary {
   cursor: pointer;
   padding: 12px 0;
 }
+.liveHead {
+  height: 48px;
+}
+.liveAlbum {
+  padding-top: calc(var(--top) + 60px);
+}
+.symbol {
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at 70% 15%, var(--tone, #596874), #18202a);
+  color: #fff9;
+}
+.symbol.waste {
+  --tone: #936048;
+}
+.symbol.road {
+  --tone: #516986;
+}
+.symbol.park {
+  --tone: #507768;
+}
+.symbol.lighting {
+  --tone: #927442;
+}
+.symbol svg {
+  width: clamp(54px, 16vw, 128px);
+  height: auto;
+  transform: translateY(-15%);
+}
+.tile .symbol svg {
+  width: 30%;
+  max-width: 90px;
+  transform: translateY(-4%);
+}
