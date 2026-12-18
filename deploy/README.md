@@ -7,7 +7,8 @@ and `backend` (published on `127.0.0.1:8000` for nginx on the host).
 
 ```bash
 git clone https://github.com/zytfo/kaputt && cd kaputt
-cp deploy/backend.env.example deploy/backend.env   # set POSTGRES_PASSWORD (twice) and the keys
+cp deploy/db.env.example deploy/db.env             # set POSTGRES_PASSWORD
+cp deploy/backend.env.example deploy/backend.env   # the same password in DATABASE_URL, plus the keys
 docker compose -f deploy/compose.yml up -d --build
 docker compose -f deploy/compose.yml logs -f backend
 curl localhost:8000/api/health

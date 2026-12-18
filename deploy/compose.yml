@@ -1,12 +1,13 @@
 # Kaputt backend + its own Postgres (PostGIS) on one server.
-#   cp deploy/backend.env.example deploy/backend.env   # fill in, never commit
+#   cp deploy/db.env.example deploy/db.env             # database password, never commit
+#   cp deploy/backend.env.example deploy/backend.env   # app keys, never commit
 #   docker compose -f deploy/compose.yml up -d --build
 #   nginx on the host: see deploy/nginx.conf
 services:
   db:
     image: postgis/postgis:16-3.4      # creates the postgis extension in POSTGRES_DB on first start
     restart: unless-stopped
-    env_file: backend.env              # POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB
+    env_file: db.env                   # only POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
