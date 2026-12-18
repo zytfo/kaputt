@@ -581,6 +581,13 @@ Ordered by priority; build P1 only if the core (UC1–UC5) works by about 16:00.
 - **Privacy:** no photos, names, phone numbers or exact coordinates on-chain. Only a hash of the report content (to prove it was not altered) and a coarse geohash (about a 1 km cell). Explain this in the pitch, because GDPR matters in the EU.
 - The client and admin show a "Verified on-chain" badge with a link to the Fuji explorer.
 
+**Built (P1).** `chain/KaputtRegistry.sol`, compiled with py-solc-x. A database trigger queues
+every filing and status change in `chain_jobs` in the same transaction, whatever code path
+made it. The anchor worker (`backend/app/agent/anchor.py`) sends them in order every few
+seconds, retries with backoff and writes `chain_anchored` events. `GET /api/reports/{id}/chain`
+returns the trail and `matches` (the database still agrees with the anchored hash). Wallet
+and deploy: see `chain/README.md`.
+
 ### P2: citizen rewards (about 1 h)
 - An ERC-20 token (working name `GRAETZL`), minted only by the agent wallet.
 - Rewards: the first reporter of a verified issue gets 10, every duplicate reporter 2, and whoever sends the "after" photo that verifies the fix 5.
@@ -609,6 +616,40 @@ After UC5: the report shows "Erledigt ✓", the explorer opens with the `StatusC
 ### `admin/` — two tabs
 - *Department:* a queue per department (dropdown MA 48 / MA 28 / MA 33 / MA 42), report detail with photo, AI description and the German letter, buttons **In progress / Resolved / Reject (reason)**, and a phone number field the agent calls.
 - *Operator:* map of all reports, live agent feed (SSE), stats, the **+7 days** button and the current virtual date.
+
+#### `admin/` — what is still to build (backend ready, see `api/openapi.yaml`)
+
+All calls send `X-Admin-Token`. Every item below is additive: hide it when its endpoint
+or flag says it is off, and keep the current flow.
+
+1. **Department phone (live calls, Mazed).** Show it when `GET /api/voice/status` has
+   `live_department_calls: true`.
+   - On load, `GET /api/admin/voice/calls` lists calls waiting for the department (a page
+     opened or reloaded after the call started). Live, the SSE event `call_started` carries
+     `payload.room` and `payload.call_id`.
+   - Show an **Incoming call** banner: report title, department, how long it has rung.
+     **Answer** → `POST /api/admin/voice/rooms/{room}/token` → join with `livekit-client`
+     (microphone only, see the `voice` tag in the contract for the snippet). Percept-1
+     briefs the department in English and asks when they will fix it.
+   - Show live captions from the `lk.transcription` text stream and a **Hang up** button.
+   - The result arrives as `call_finished` (outcome, promised date) and on the report's
+     `calls`. Unanswered for 2 minutes: `call_finished` "No answer", retried in 6 h.
+2. **Merge duplicates.** In report detail, **Merge into…**: pick another open report
+   (e.g. nearby on the map, or by id) → `POST /api/admin/reports/{id}/merge` with
+   `{into_report_id}`. The response is the kept report; open it. A merged report shows
+   "Merged into #N" (field `merged_into`) and is closed. Errors: 409 `not_mergeable`
+   (a report is closed, or a worker holds the duplicate), 400 when it is the same report.
+3. **Worker progress.** In report detail, show `assignee: "worker"` as "A worker took
+   this job", the `proofs` gallery (photo, AI check, review state and note) and the
+   events `claimed`, `proof_submitted`, `review_returned`.
+4. **On-chain record (§9 P1).** Show **Verified on-chain** when the report has `chain`
+   (link to `chain.explorer_url`). In report detail, `GET /api/reports/{id}/chain` gives
+   the full trail: the filing transaction, one transaction per status change, the content
+   hash and `matches` (the database still agrees with what was anchored). Show a red
+   "Record changed after anchoring" if `matches` is false. New anchors arrive live as
+   `chain_anchored` events.
+5. **Providers.** The existing providers panel now includes `voice: mazed` and
+   `chain: fuji` when they are configured.
 
 ---
 

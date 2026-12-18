@@ -258,3 +258,23 @@ class Preview(BaseModel):
 
 class MergeIn(BaseModel):
     into_report_id: int
+
+
+class ChainTx(BaseModel):
+    kind: Literal["file", "status"]
+    status: str
+    tx_hash: str
+    explorer_url: str | None  # null on the test ledger
+    anchored_at: datetime
+
+
+class ChainTrail(BaseModel):
+    """Everything needed to check a report against the public registry."""
+    network: Literal["fuji", "fake"]
+    contract_address: str | None
+    contract_url: str | None
+    content_hash: str | None
+    matches: bool | None  # the database still agrees with the anchored hash; null until filed
+    filed: ChainTx | None
+    statuses: list[ChainTx]
+    pending: int

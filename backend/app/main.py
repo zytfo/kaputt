@@ -10,7 +10,7 @@ from . import db, errors
 from .errors import ApiError
 from .config import BACKEND_DIR, settings
 from .agent import follow_up
-from .routes import admin, events, preview, reports, voice, worker
+from .routes import admin, chain, events, preview, reports, voice, worker
 from .spa import SpaStaticFiles, dist_dir
 
 
@@ -19,11 +19,14 @@ async def lifespan(_: FastAPI):
     await db.pool.open()
     await db.apply_schema()
     await events.broadcaster.start()
-    task = asyncio.create_task(follow_up.scheduler()) if settings.run_scheduler else None
+    from .agent import anchor
+
+    tasks = [asyncio.create_task(follow_up.scheduler()), asyncio.create_task(anchor.loop())] \
+        if settings.run_scheduler else []
     try:
         yield
     finally:
-        if task:
+        for task in tasks:
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
@@ -51,6 +54,7 @@ async def health():
 
 
 app.include_router(admin.router)
+app.include_router(chain.router)
 app.include_router(preview.router)  # before reports: /reports/preview vs /reports/{id}
 app.include_router(reports.router)
 app.include_router(events.router)

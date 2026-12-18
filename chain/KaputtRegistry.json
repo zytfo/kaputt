@@ -1,0 +1,222 @@
+{
+ "compiler": "solc 0.8.24",
+ "abi": [
+  {
+   "inputs": [],
+   "stateMutability": "nonpayable",
+   "type": "constructor"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "uint256",
+     "name": "id",
+     "type": "uint256"
+    }
+   ],
+   "name": "AlreadyFiled",
+   "type": "error"
+  },
+  {
+   "inputs": [],
+   "name": "NotAgent",
+   "type": "error"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "uint256",
+     "name": "id",
+     "type": "uint256"
+    }
+   ],
+   "name": "NotFiled",
+   "type": "error"
+  },
+  {
+   "anonymous": false,
+   "inputs": [
+    {
+     "indexed": true,
+     "internalType": "uint256",
+     "name": "id",
+     "type": "uint256"
+    },
+    {
+     "indexed": false,
+     "internalType": "bytes32",
+     "name": "contentHash",
+     "type": "bytes32"
+    },
+    {
+     "indexed": false,
+     "internalType": "bytes32",
+     "name": "category",
+     "type": "bytes32"
+    },
+    {
+     "indexed": false,
+     "internalType": "bytes32",
+     "name": "department",
+     "type": "bytes32"
+    },
+    {
+     "indexed": false,
+     "internalType": "bytes6",
+     "name": "geohash",
+     "type": "bytes6"
+    },
+    {
+     "indexed": false,
+     "internalType": "uint64",
+     "name": "timestamp",
+     "type": "uint64"
+    }
+   ],
+   "name": "ReportFiled",
+   "type": "event"
+  },
+  {
+   "anonymous": false,
+   "inputs": [
+    {
+     "indexed": true,
+     "internalType": "uint256",
+     "name": "id",
+     "type": "uint256"
+    },
+    {
+     "indexed": false,
+     "internalType": "bytes32",
+     "name": "status",
+     "type": "bytes32"
+    },
+    {
+     "indexed": false,
+     "internalType": "uint64",
+     "name": "timestamp",
+     "type": "uint64"
+    }
+   ],
+   "name": "StatusChanged",
+   "type": "event"
+  },
+  {
+   "inputs": [],
+   "name": "agent",
+   "outputs": [
+    {
+     "internalType": "address",
+     "name": "",
+     "type": "address"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "uint256",
+     "name": "id",
+     "type": "uint256"
+    },
+    {
+     "internalType": "bytes32",
+     "name": "contentHash",
+     "type": "bytes32"
+    },
+    {
+     "internalType": "bytes32",
+     "name": "category",
+     "type": "bytes32"
+    },
+    {
+     "internalType": "bytes32",
+     "name": "department",
+     "type": "bytes32"
+    },
+    {
+     "internalType": "bytes6",
+     "name": "geohash",
+     "type": "bytes6"
+    },
+    {
+     "internalType": "bytes32",
+     "name": "status",
+     "type": "bytes32"
+    }
+   ],
+   "name": "fileReport",
+   "outputs": [],
+   "stateMutability": "nonpayable",
+   "type": "function"
+  },
+  {
+   "inputs": [],
+   "name": "reportCount",
+   "outputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "uint256",
+     "name": "",
+     "type": "uint256"
+    }
+   ],
+   "name": "reports",
+   "outputs": [
+    {
+     "internalType": "bytes32",
+     "name": "contentHash",
+     "type": "bytes32"
+    },
+    {
+     "internalType": "bytes32",
+     "name": "status",
+     "type": "bytes32"
+    },
+    {
+     "internalType": "uint64",
+     "name": "filedAt",
+     "type": "uint64"
+    },
+    {
+     "internalType": "uint64",
+     "name": "updatedAt",
+     "type": "uint64"
+    }
+   ],
+   "stateMutability": "view",
+   "type": "function"
+  },
+  {
+   "inputs": [
+    {
+     "internalType": "uint256",
+     "name": "id",
+     "type": "uint256"
+    },
+    {
+     "internalType": "bytes32",
+     "name": "status",
+     "type": "bytes32"
+    }
+   ],
+   "name": "setStatus",
+   "outputs": [],
+   "stateMutability": "nonpayable",
+   "type": "function"
+  }
+ ],
+ "bytecode": "0x60a060405234801561000f575f80fd5b503360805260805161051961003a5f395f81816101150152818161015a015261032b01526105195ff3fe608060405234801561000f575f80fd5b5060043610610055575f3560e01c8063185c6f84146100595780634459667f146100755780637aa4a54b1461008a578063c942adf71461009d578063f5ff5c7614610110575b5f80fd5b61006260015481565b6040519081526020015b60405180910390f35b61008861008336600461042a565b61014f565b005b610088610098366004610487565b610320565b6100e06100ab3660046104a7565b5f6020819052908152604090208054600182015460029092015490919067ffffffffffffffff80821691600160401b90041684565b60408051948552602085019390935267ffffffffffffffff9182169284019290925216606082015260800161006c565b6101377f000000000000000000000000000000000000000000000000000000000000000081565b6040516001600160a01b03909116815260200161006c565b336001600160a01b037f0000000000000000000000000000000000000000000000000000000000000000161461019857604051630d9ab13f60e01b815260040160405180910390fd5b5f8681526020819052604090206002015467ffffffffffffffff16156101d95760405163488e4d3d60e11b8152600481018790526024015b60405180910390fd5b60408051608081018252868152602080820184815267ffffffffffffffff42818116858701818152606087019182525f8e81529586905296852095518655925160018087019190915595516002909501805493518316600160401b026fffffffffffffffffffffffffffffffff199094169590921694909417919091179055825491929182919061026b9083906104be565b909155505060408051878152602081018790529081018590526001600160d01b03198416606082015267ffffffffffffffff8216608082015287907f6e6bf137902f74d0ed5c45e9c2838343c038809c3550182ad35e231b32ccb1779060a00160405180910390a26040805183815267ffffffffffffffff8316602082015288917f4f5bea2280d213bfce900a7ec801ae851d1ae65730440a6ae102c04f576bd080910160405180910390a250505050505050565b336001600160a01b037f0000000000000000000000000000000000000000000000000000000000000000161461036957604051630d9ab13f60e01b815260040160405180910390fd5b5f8281526020819052604081206002810154909167ffffffffffffffff90911690036103ab576040516336185afb60e11b8152600481018490526024016101d0565b600181018290556002810180546fffffffffffffffff00000000000000001916600160401b4267ffffffffffffffff811691820292909217909255604080518581526020810193909352909185917f4f5bea2280d213bfce900a7ec801ae851d1ae65730440a6ae102c04f576bd080910160405180910390a250505050565b5f805f805f8060c0878903121561043f575f80fd5b8635955060208701359450604087013593506060870135925060808701356001600160d01b031981168114610472575f80fd5b8092505060a087013590509295509295509295565b5f8060408385031215610498575f80fd5b50508035926020909101359150565b5f602082840312156104b7575f80fd5b5035919050565b808201808211156104dd57634e487b7160e01b5f52601160045260245ffd5b9291505056fea2646970667358221220f9e9e508a309813d73be3a08b1fcf5c48389561b5c05ed16a8afc99979321dac64736f6c63430008180033"
+}

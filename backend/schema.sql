@@ -111,3 +111,36 @@ create table if not exists proofs (
 create index if not exists proofs_report_idx on proofs (report_id, id);
 
 alter table reports add column if not exists merged_into_id bigint references reports(id);
+
+-- §9 P1: on-chain registry. A trigger queues every filing and status change in the same
+-- transaction (whichever code path changes the status); the anchor worker sends them.
+create table if not exists chain_jobs (
+  id          bigserial primary key,
+  report_id   bigint not null references reports(id),
+  kind        text not null,                 -- file | status
+  status      text not null,                 -- the report status being recorded
+  state       text not null default 'pending', -- pending | done | skipped | failed
+  content_hash text,                         -- file jobs: keccak of the report content
+  tx_hash     text,
+  network     text,                          -- fuji | fake
+  attempts    int not null default 0,
+  last_error  text,
+  next_try_at timestamptz not null default now(),
+  created_at  timestamptz not null default now(),
+  done_at     timestamptz
+);
+create index if not exists chain_jobs_state_idx on chain_jobs (state, id);
+create index if not exists chain_jobs_report_idx on chain_jobs (report_id, id);
+
+create or replace function kaputt_chain_enqueue() returns trigger language plpgsql as $$
+begin
+  if tg_op = 'INSERT' then
+    insert into chain_jobs (report_id, kind, status) values (new.id, 'file', new.status);
+  elsif new.status is distinct from old.status then
+    insert into chain_jobs (report_id, kind, status) values (new.id, 'status', new.status);
+  end if;
+  return new;
+end $$;
+drop trigger if exists reports_chain on reports;
+create trigger reports_chain after insert or update of status on reports
+  for each row execute function kaputt_chain_enqueue();

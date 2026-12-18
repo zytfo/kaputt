@@ -70,6 +70,28 @@ tags:
 
 paths:
   # ───────────────────────────── citizen ─────────────────────────────
+  /api/reports/{report_id}/chain:
+    get:
+      tags: [citizen, admin]
+      operationId: chainTrail
+      summary: The report's public on-chain trail (Avalanche Fuji) and whether the data still matches
+      description: |
+        Every filing and status change is recorded in the `KaputtRegistry` contract by the
+        agent wallet, usually within seconds (new ones arrive as `chain_anchored` events).
+        On-chain there is only a content hash, category, department, a ~1 km geohash and the
+        status with its time: no photo, text, name or exact location. `matches` re-computes
+        the hash from the database: false means the report was changed after anchoring.
+        With the offline provider (`network: fake`) hashes are made up and there are no links.
+      parameters:
+        - $ref: "#/components/parameters/ReportId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChainTrail" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /api/reports/preview:
     post:
       tags: [citizen]
@@ -1177,7 +1199,7 @@ components:
         - verified
         - verify_failed
         - rejected
-        - chain_anchored
+        - chain_anchored    # recorded on-chain (payload.kind file|status, status, tx_hash, explorer_url)
         - reward_paid
         - error
         - claimed           # a worker took the job
@@ -1410,6 +1432,29 @@ components:
               properties:
                 state: { type: string, enum: [none, pending, returned, confirmed] }
                 note: { type: [string, "null"] }
+
+    ChainTx:
+      type: object
+      required: [kind, status, tx_hash, explorer_url, anchored_at]
+      properties:
+        kind: { type: string, enum: [file, status] }
+        status: { $ref: "#/components/schemas/Status" }
+        tx_hash: { type: string, example: "0x5c50...e1" }
+        explorer_url: { type: [string, "null"], example: "https://testnet.snowtrace.io/tx/0x5c50...e1" }
+        anchored_at: { type: string, format: date-time }
+
+    ChainTrail:
+      type: object
+      required: [network, contract_address, contract_url, content_hash, matches, filed, statuses, pending]
+      properties:
+        network: { type: string, enum: [fuji, fake] }
+        contract_address: { type: [string, "null"] }
+        contract_url: { type: [string, "null"], description: The registry on the explorer }
+        content_hash: { type: [string, "null"], description: keccak256 of the report as filed }
+        matches: { type: [boolean, "null"], description: "false: changed after anchoring; null: not filed yet" }
+        filed: { oneOf: [{ $ref: "#/components/schemas/ChainTx" }, { type: "null" }] }
+        statuses: { type: array, items: { $ref: "#/components/schemas/ChainTx" } }
+        pending: { type: integer, description: Changes waiting to be recorded }
 
     Preview:
       type: object

@@ -9,7 +9,7 @@ pool = AsyncConnectionPool(
     kwargs={"row_factory": dict_row, "autocommit": True},
 )
 
-DATA_TABLES = ["report_events", "calls", "proofs", "report_subscribers", "reports"]
+DATA_TABLES = ["chain_jobs", "report_events", "calls", "proofs", "report_subscribers", "reports"]
 
 
 async def apply_schema() -> None:

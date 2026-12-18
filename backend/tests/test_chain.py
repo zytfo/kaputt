@@ -1,0 +1,134 @@
+"""On-chain report registry: every report and status change is anchored (§9 P1)."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from app import db
+from app.adapters import chain as chain_adapter
+from app.agent import anchor
+from tests.helpers import force_status, new_report
+from tests.test_contract import check
+
+ARTIFACT = json.loads((Path(__file__).parents[2] / "chain" / "KaputtRegistry.json").read_text())
+
+
+async def jobs(rid):
+    async with db.pool.connection() as conn:
+        return [(j["kind"], j["status"], j["state"]) for j in await (await conn.execute(
+            "select kind, status, state from chain_jobs where report_id = %s order by id", (rid,))).fetchall()]
+
+
+async def test_filing_and_every_status_change_are_queued(client):
+    rid = await new_report("pothole")
+    await force_status(rid, "in_progress")  # even a direct update, outside status.change
+    await force_status(rid, "in_progress")  # no change, no job
+    await force_status(rid, "resolved")
+    assert await jobs(rid) == [("file", "routed", "pending"), ("status", "in_progress", "pending"),
+                               ("status", "resolved", "pending")]
+
+
+async def test_worker_anchors_in_order_and_writes_events(client):
+    rid = await new_report("pothole")
+    await force_status(rid, "in_progress")
+    await anchor.run_once()
+    assert [s for _, _, s in await jobs(rid)] == ["done", "done"]
+    body = check("GET", "/api/reports/{report_id}/chain", await client.get(f"/api/reports/{rid}/chain"), 200)
+    assert body["network"] == "fake" and body["matches"] is True and body["pending"] == 0
+    assert body["filed"]["status"] == "routed" and body["filed"]["tx_hash"].startswith("0x")
+    assert [t["status"] for t in body["statuses"]] == ["in_progress"]
+    detail = (await client.get(f"/api/reports/{rid}")).json()
+    anchored = [e for e in detail["events"] if e["type"] == "chain_anchored"]
+    assert [e["payload"]["kind"] for e in anchored] == ["file", "status"]
+
+
+async def test_tampering_after_anchoring_is_detected(client):
+    rid = await new_report("pothole")
+    await anchor.run_once()
+    async with db.pool.connection() as conn:
+        await conn.execute("update reports set description_ai = 'nothing happened here' where id = %s", (rid,))
+    assert (await client.get(f"/api/reports/{rid}/chain")).json()["matches"] is False
+
+
+async def test_reports_from_before_the_registry_are_backfilled(client):
+    rid = await new_report("pothole")
+    async with db.pool.connection() as conn:
+        await conn.execute("delete from chain_jobs where report_id = %s", (rid,))
+    await force_status(rid, "in_progress")  # a status change for a report never filed
+    await anchor.run_once()
+    kinds = await jobs(rid)
+    assert ("file", "in_progress", "done") in kinds  # filed with its current status
+    assert ("status", "in_progress", "skipped") in kinds
+
+
+async def test_failures_are_retried_and_later_jobs_wait(client, monkeypatch):
+    rid = await new_report("pothole")
+    await force_status(rid, "in_progress")
+    calls = {"n": 0}
+    real = chain_adapter.FakeChain.file_report
+
+    async def flaky(self, *a):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("rpc down")
+        return await real(self, *a)
+
+    monkeypatch.setattr(chain_adapter.FakeChain, "file_report", flaky)
+    await anchor.run_once()
+    assert [s for _, _, s in await jobs(rid)] == ["pending", "pending"]  # status waits for the filing
+    await anchor.run_once(ignore_backoff=True)
+    assert [s for _, _, s in await jobs(rid)] == ["done", "done"]
+
+
+async def test_trail_before_anchoring(client):
+    rid = await new_report("pothole")
+    body = check("GET", "/api/reports/{report_id}/chain", await client.get(f"/api/reports/{rid}/chain"), 200)
+    assert body["filed"] is None and body["pending"] == 1 and body["matches"] is None
+    assert check("GET", "/api/reports/{report_id}/chain", await client.get("/api/reports/999999/chain"), 404)
+
+
+def test_geohash_is_coarse():
+    assert anchor.geohash(48.2082, 16.3738) == "u2edk8"  # Stephansplatz, a ~1 km cell
+    assert len(anchor.geohash(48.2, 16.3)) == 6
+
+
+async def test_fuji_adapter_on_a_real_evm():
+    """The same code that talks to Fuji, against an in-memory EVM with the compiled contract."""
+    from web3 import EthereumTesterProvider, Web3
+
+    w3 = Web3(EthereumTesterProvider())
+    me = w3.eth.accounts[0]
+    deploy = w3.eth.contract(abi=ARTIFACT["abi"], bytecode=ARTIFACT["bytecode"]).constructor().transact({"from": me})
+    address = w3.eth.wait_for_transaction_receipt(deploy).contractAddress
+    fuji = chain_adapter.FujiChain(w3=w3, address=address, sender=me)
+    h = "0x" + "ab" * 32
+    tx1 = await fuji.file_report(7, h, "waste", "MA48", "u2edk8", "routed")
+    tx2 = await fuji.set_status(7, "verified")
+    assert tx1 != tx2 and tx1.startswith("0x")
+    assert await fuji.read_hash(7) == h and await fuji.read_hash(8) is None
+    with pytest.raises(Exception):
+        await fuji.file_report(7, h, "waste", "MA48", "u2edk8", "routed")  # filed once only
+    logs = fuji.contract.events.StatusChanged().get_logs(from_block=0)
+    assert [bytes(l.args.status).rstrip(b"\0").decode() for l in logs] == ["routed", "verified"]
+
+
+async def test_switching_to_fuji_re_anchors_test_ledger_records(client, monkeypatch):
+    rid = await new_report("pothole")
+    await anchor.run_once()  # on the test ledger
+
+    class Recorder(chain_adapter.FakeChain):
+        network = "fuji"
+        sent = []
+
+        async def file_report(self, report_id, *a):
+            self.sent.append(report_id)
+            return "0x" + "cd" * 32
+
+    monkeypatch.setattr(anchor, "get_chain", lambda: Recorder())
+    await anchor.run_once()
+    assert rid in Recorder.sent
+    async with db.pool.connection() as conn:
+        row = await (await conn.execute(
+            "select network from chain_jobs where report_id = %s and kind = 'file'", (rid,))).fetchone()
+    assert row["network"] == "fuji"

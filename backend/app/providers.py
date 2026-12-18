@@ -6,7 +6,6 @@ from .errors import ApiError
 from .models import Providers, ProviderSlot, SetProvidersIn
 
 _other = {"voice": settings.voice, "chain": settings.chain}
-OTHER_AVAILABLE = {"voice": ["fake"], "chain": ["fake"]}  # fuji lands in phase 2
 
 
 def _available(slot: str) -> list[str]:
@@ -14,7 +13,7 @@ def _available(slot: str) -> list[str]:
         from .voice import tokens
 
         return ["fake", "mazed"] if tokens.configured() else ["fake"]
-    return OTHER_AVAILABLE[slot]
+    return ["fake", "fuji"] if settings.fuji_private_key and settings.fuji_registry_address else ["fake"]
 
 
 def active(slot: str) -> str:

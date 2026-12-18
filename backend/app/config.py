@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     chain: str = "fake"
     geocoder: str = "nominatim"  # nominatim | fake
     run_scheduler: bool = True
+    fuji_rpc_url: str = "https://api.avax-test.network/ext/bc/C/rpc"
+    fuji_chain_id: int = 43113
+    fuji_private_key: str = ""        # agent wallet, testnet only
+    fuji_registry_address: str = ""   # KaputtRegistry, from chain/deploy.py
 
     anthropic_api_key: str = ""
     anthropic_vision_model: str = "claude-opus-5-5"

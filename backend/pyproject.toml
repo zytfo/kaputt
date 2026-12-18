@@ -16,6 +16,7 @@ dependencies = [
   "livekit-plugins-mazed",
   "livekit-agents~=1.8",
   "livekit-api>=2.0.1",
+  "web3>=8.0.0",
 ]
 
 [dependency-groups]
@@ -27,6 +28,8 @@ dev = [
     "jsonschema>=4.26.0",
     "pyyaml>=6.0.5",
     "pyjwt>=2.15.1",
+    "py-solc-x>=2.1.0",
+    "eth-tester[py-evm]>=0.14.0b1",
 ]
 
 [tool.pytest.ini_options]

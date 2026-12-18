@@ -4,6 +4,31 @@
  */
 
 export interface paths {
+    "/api/reports/{report_id}/chain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The report's public on-chain trail (Avalanche Fuji) and whether the data still matches
+         * @description Every filing and status change is recorded in the `KaputtRegistry` contract by the
+         *     agent wallet, usually within seconds (new ones arrive as `chain_anchored` events).
+         *     On-chain there is only a content hash, category, department, a ~1 km geohash and the
+         *     status with its time: no photo, text, name or exact location. `matches` re-computes
+         *     the hash from the database: false means the report was changed after anchoring.
+         *     With the offline provider (`network: fake`) hashes are made up and there are no links.
+         */
+        get: operations["chainTrail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/reports/preview": {
         parameters: {
             query?: never;
@@ -895,6 +920,32 @@ export interface components {
                 note: string | null;
             };
         };
+        ChainTx: {
+            /** @enum {string} */
+            kind: "file" | "status";
+            status: components["schemas"]["Status"];
+            /** @example 0x5c50...e1 */
+            tx_hash: string;
+            /** @example https://testnet.snowtrace.io/tx/0x5c50...e1 */
+            explorer_url: string | null;
+            /** Format: date-time */
+            anchored_at: string;
+        };
+        ChainTrail: {
+            /** @enum {string} */
+            network: "fuji" | "fake";
+            contract_address: string | null;
+            /** @description The registry on the explorer */
+            contract_url: string | null;
+            /** @description keccak256 of the report as filed */
+            content_hash: string | null;
+            /** @description false: changed after anchoring; null: not filed yet */
+            matches: boolean | null;
+            filed: components["schemas"]["ChainTx"] | null;
+            statuses: components["schemas"]["ChainTx"][];
+            /** @description Changes waiting to be recorded */
+            pending: number;
+        };
         Preview: {
             dangerous: boolean;
             choices: {
@@ -1071,6 +1122,29 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    chainTrail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: components["parameters"]["ReportId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainTrail"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
     previewReport: {
         parameters: {
             query?: never;
