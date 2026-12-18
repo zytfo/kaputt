@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from . import db, errors
 from .config import settings
 from .agent import follow_up
-from .routes import admin, reports
+from .routes import admin, events, reports
 from .spa import SpaStaticFiles, dist_dir
 
 
@@ -16,6 +16,7 @@ from .spa import SpaStaticFiles, dist_dir
 async def lifespan(_: FastAPI):
     await db.pool.open()
     await db.apply_schema()
+    await events.broadcaster.start()
     task = asyncio.create_task(follow_up.scheduler()) if settings.run_scheduler else None
     try:
         yield
@@ -24,6 +25,7 @@ async def lifespan(_: FastAPI):
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
+        await events.broadcaster.stop()
         await db.pool.close()
 
 
@@ -44,6 +46,7 @@ async def health():
 
 app.include_router(admin.router)
 app.include_router(reports.router)
+app.include_router(events.router)
 
 settings.uploads_dir.mkdir(parents=True, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=settings.uploads_dir), name="uploads")
