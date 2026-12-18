@@ -28,6 +28,10 @@ os.environ.update(
     LIVEKIT_URL="",
     LIVEKIT_API_KEY="",
     LIVEKIT_API_SECRET="",
+    # nor the real chain
+    FUJI_PRIVATE_KEY="",
+    FUJI_REGISTRY_ADDRESS="",
+    FUJI_REGISTRY_BLOCK="0",
 )
 
 
