@@ -33,7 +33,7 @@ class ReportIntake:
 
 def resident_text(text: str | None) -> str:
     """Wrap untrusted resident text in delimiters the prompt tells the model to treat as data."""
-    clean = (text or "(none)").replace("<resident_text>", "").replace("</resident_text>", "")
+    clean = (text or "(none)").replace("<", "&lt;").replace(">", "&gt;")  # no tag can be rebuilt
     return f"<resident_text>{clean}</resident_text>"
 
 
@@ -49,7 +49,7 @@ async def _classify(intake: ReportIntake) -> tuple[Classification, str | None]:
     except llm.LlmUnavailable as e:
         fallback = Classification(is_valid_issue=True, category="other", severity="medium",
                                   title="Unclassified issue",
-                                  description_ai=intake.text or "Photo report (not classified)",
+                                  description_ai=(intake.text or "Photo report (not classified)")[:400],
                                   is_dangerous=False)
         return fallback, str(e)
 
