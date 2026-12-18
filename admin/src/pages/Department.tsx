@@ -242,6 +242,7 @@ function ReportDetailView({
   const [reason, setReason] = useState('')
   const [mergeInto, setMergeInto] = useState('')
   const [actionError, setActionError] = useState<string | null>(null)
+  const [mergeError, setMergeError] = useState<string | null>(null)
   const [busy, setBusy] = useState<Status | 'route' | 'merge' | null>(null)
   const [routeTo, setRouteTo] = useState<DepartmentCode>('MA48')
   const canStart = detail.status === 'routed'
@@ -254,6 +255,7 @@ function ReportDetailView({
   useEffect(() => {
     setReason(detail.rejection_reason ?? '')
     setMergeInto('')
+    setMergeError(null)
     setActionError(null)
   }, [detail.id, detail.rejection_reason])
 
@@ -287,7 +289,7 @@ function ReportDetailView({
       return
     }
     setBusy('merge')
-    setActionError(null)
+    setMergeError(null)
     try {
       const kept = await api<ReportDetail>(`/api/admin/reports/${detail.id}/merge`, {
         method: 'POST',
@@ -295,7 +297,7 @@ function ReportDetailView({
       })
       onMerged(kept)
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : String(error))
+      setMergeError(mergeFailure(error))
     } finally {
       setBusy(null)
     }
@@ -414,7 +416,12 @@ function ReportDetailView({
           <button type="button" disabled={busy != null} onClick={mergeReport}>
             {busy === 'merge' ? 'Merging…' : 'Merge'}
           </button>
+          <p className="note">Both reports must still be open. A resolved report cannot be the one you keep.</p>
+          {mergeError && <p className="error">{mergeError}</p>}
         </div>
+      )}
+      {!canMerge && detail.merged_into == null && (
+        <p className="note">This report is closed, so it cannot be merged.</p>
       )}
 
       {needsRoute && (
@@ -484,6 +491,20 @@ function ReportDetailView({
       )}
     </article>
   )
+}
+
+function mergeFailure(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error)
+  const text = message.toLowerCase()
+  if (text.includes('only open')) {
+    return 'That report is resolved, verified, or rejected. Choose a report that is still open.'
+  }
+  if (text.includes('worker holds')) {
+    return 'A worker holds this report. Merge the other report into this one.'
+  }
+  if (text.includes('itself')) return 'A report cannot be merged into itself.'
+  if (text.includes('not found')) return 'No report has that id.'
+  return message
 }
 
 function ProofCard({ proof }: { proof: Proof }) {
