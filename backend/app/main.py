@@ -6,7 +6,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import db, errors
 from .config import settings
-from .routes import admin
+from .routes import admin, reports
 from .spa import SpaStaticFiles, dist_dir
 
 
@@ -36,6 +36,7 @@ async def health():
 
 
 app.include_router(admin.router)
+app.include_router(reports.router)
 
 settings.uploads_dir.mkdir(parents=True, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=settings.uploads_dir), name="uploads")
