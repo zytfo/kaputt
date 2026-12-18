@@ -1,7 +1,7 @@
 import { Fullscreen } from '../../field/Fullscreen'
-import { useEffect, useState, useRef } from 'react'
+import { lazy, Suspense, useEffect, useState, useRef } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api, ApiError, type SubmitResult } from '../api/client'
+import { api, ApiError, type Schemas, type SubmitResult } from '../api/client'
 import { getCitizenId } from '../citizen'
 import { photoTime, reportText, type PhotoInfo } from '../../field/metadata'
 import { Camera } from '../../field/Camera'
@@ -15,6 +15,7 @@ import { supportsPreview, samplePreview, previewPhoto, matchTestPhoto } from '..
 import scenes from '../../field/samples.json'
 type Sample = (typeof scenes)[number]
 import { submitDemo, listDemo } from '../api/demo'
+const VoiceCall = lazy(() => import('./VoiceCall'))
 function FitMap() {
   const map = useMap()
   useEffect(() => {
@@ -139,6 +140,7 @@ export default function Report() {
   const [scene, setScene] = useState<Sample>()
   const fix = useLocationFix()
   const { point, accuracy, finding, problem } = fix
+  const [voice, setVoice] = useState<boolean>()
   const [remote, setRemote] = useState<boolean>()
   const capability = useRef<Promise<boolean> | undefined>(undefined)
   const analysis = useRef<AbortController | undefined>(undefined)
@@ -163,11 +165,31 @@ export default function Report() {
       return
     }
     let active = true
+    let pending: AbortController | undefined
+    const checkVoice = async () => {
+      if (document.hidden || pending) return
+      const controller = new AbortController()
+      pending = controller
+      const timer = setTimeout(() => controller.abort(), 6000)
+      const status = await api<Schemas['VoiceStatus']>('/api/voice/status', {
+        signal: controller.signal,
+        cache: 'no-store',
+      }).catch(() => undefined)
+      clearTimeout(timer)
+      pending = undefined
+      if (active) setVoice(status?.show_and_tell === true)
+    }
+    void checkVoice()
+    const refresh = setInterval(checkVoice, 30000)
+    document.addEventListener('visibilitychange', checkVoice)
     capability.current ??= supportsPreview()
     capability.current.then((enabled) => {
       if (active) setRemote(enabled)
     })
     return () => {
+      document.removeEventListener('visibilitychange', checkVoice)
+      clearInterval(refresh)
+      pending?.abort()
       active = false
     }
   }, [])
@@ -280,6 +302,33 @@ export default function Report() {
       wait('')
     }
   }
+  if (modal === 'voiceLocation') return <Location fix={fix} close={() => open('voice')} />
+  if (modal === 'voice')
+    return (
+      <Suspense fallback={<div className="loading">Preparing call…</div>}>
+        <VoiceCall
+          photo={photo}
+          taken={metadata?.taken}
+          fix={fix}
+          changeLocation={() => open('voiceLocation')}
+          close={() => {
+            if (!photo) fix.pick()
+            open('')
+          }}
+        />
+      </Suspense>
+    )
+  const talk = voice && (
+    <button
+      className="pill"
+      onClick={() => {
+        if (!photo) fix.start()
+        open('voice')
+      }}
+    >
+      <Icon id="mic" /> Talk to agent
+    </button>
+  )
   if (!photo)
     return (
       <>
@@ -292,10 +341,18 @@ export default function Report() {
                 ? 'Device demo · Swipe left for another photo'
                 : 'Device demo · Photos stay in this browser'
               : remote === false
-                ? 'Test photos recognized on device'
+                ? 'Review your photo before sending'
                 : 'Photos are uploaded for suggestions'
           }
           cycle={next}
+          landing={!demoMode}
+          voice={
+            voice === undefined && !demoMode ? (
+              <span className="pill offline">Checking agent…</span>
+            ) : (
+              talk
+            )
+          }
           exit={gallery}
           top={
             <button className="pill" onClick={() => open('role')}>
@@ -394,7 +451,8 @@ export default function Report() {
           <div className="shade" />
         </div>
         <header>
-          <Tool style="center" icon="camera" label="Retake" action={reset} />
+          <Tool icon="camera" style={talk ? '' : 'center'} label="Retake" action={reset} />
+          {talk}
         </header>
         {error && (
           <div className="toast" role="alert">

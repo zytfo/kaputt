@@ -7,6 +7,8 @@ export function Camera({
   shot,
   onCaptureStart,
   top,
+  voice,
+  landing,
   exit,
   sample,
   reference,
@@ -17,6 +19,8 @@ export function Camera({
   shot: (data: Blob, demo: boolean, gallery?: PhotoInfo) => void
   onCaptureStart?: () => void
   top?: ReactNode
+  voice?: ReactNode
+  landing?: boolean
   exit: () => void
   sample?: number
   reference?: string | null
@@ -116,6 +120,53 @@ export function Camera({
       }}
     />
   )
+  if (landing && !live) {
+    return (
+      <Deck mode="welcome" busy={busy} moves={{ up: ['Reports', exit] }}>
+        <div className="city" aria-hidden="true">
+          <div className="finder" />
+        </div>
+        <header>
+          {top}
+          <button className="pill" onClick={exit}>
+            <Icon id="grid" /> My reports
+          </button>
+        </header>
+        <section className="welcomeActions">
+          <h1>
+            What needs <br />
+            fixing?
+          </h1>
+          <div className="welcomeRow">
+            <button className="primary" onClick={() => take()}>
+              <Icon id="camera" /> Take photo
+            </button>
+            {voice || (
+              <span className="pill offline" role="status">
+                <Icon id="mic" /> Agent offline
+              </span>
+            )}
+          </div>
+          <div className="welcomeRow">
+            <button onClick={() => library.current?.click()}>
+              <Icon id="image" /> Choose photo
+            </button>
+            <button
+              onClick={() => {
+                setError('')
+                setLive(true)
+              }}
+            >
+              <Icon id="video" /> Live camera
+            </button>
+          </div>
+          <small role="status">{error || message}</small>
+        </section>
+        {picker(true)}
+        {picker(false)}
+      </Deck>
+    )
+  }
   return (
     <Deck
       busy={busy}
@@ -142,7 +193,13 @@ export function Camera({
             } else setLive(!live)
           }}
         >
-          {demo ? 'Demo' : native && sample !== undefined ? 'Use demo' : live ? 'Live' : 'Live camera'}
+          {demo
+            ? 'Demo'
+            : native && sample !== undefined
+              ? 'Use demo'
+              : live
+                ? 'Live'
+                : 'Live camera'}
           <Icon id="camera" />
         </button>
       </header>
@@ -170,6 +227,7 @@ export function Camera({
           Hold
         </button>
       )}
+      {voice && <div className="voiceEntry">{voice}</div>}
       <p className="cameraTip" role="status">
         {error ||
           message ||
@@ -182,7 +240,11 @@ export function Camera({
       <footer className="cameraFoot">
         <Tool icon="image" label="Choose saved photo" action={() => library.current?.click()} />
         <button className="shutter" aria-label="Take photo" onClick={() => take()} />
-        {after ? <span style={{ width: 48 }} /> : <Tool icon="grid" label="My reports" action={exit} />}
+        {after ? (
+          <span style={{ width: 48 }} />
+        ) : (
+          <Tool icon="grid" label="My reports" action={exit} />
+        )}
       </footer>
       {picker(true)}
       {picker(false)}

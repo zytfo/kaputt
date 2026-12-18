@@ -1,6 +1,8 @@
 import { useRef, useState, useEffect, type ReactNode, type PointerEvent } from 'react'
 import { nameOf, place, states, team, time, type Job } from './helpers'
 const paths = {
+  video: 'M3 5h11q1 0 1 1v12q0 1-1 1H3q-1 0-1-1V6q0-1 1-1 M15 10l7-4v12l-7-4',
+  mic: 'M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z M5 10v1a7 7 0 0 0 14 0v-1 M12 18v4 M9 22h6',
   camera:
     'M3 6h4l2-3h6l2 3h4q1 0 1 1v12q0 1-1 1H3q-1 0-1-1V7q0-1 1-1 M17 13a5 5 0 1 1-10 0 5 5 0 1 1 10 0',
   grid: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
@@ -246,7 +248,9 @@ const icons = {
 export function Cover({ point, src }: { point: Pick<Job, 'category'>; src?: string | null }) {
   const [broken, setBroken] = useState<string>()
   if (src && broken !== src)
-    return <img className="photo" src={src} alt="" draggable={false} onError={() => setBroken(src)} />
+    return (
+      <img className="photo" src={src} alt="" draggable={false} onError={() => setBroken(src)} />
+    )
   const category = (point.category || 'other') as keyof typeof icons
   return (
     <div className={'photo symbol ' + category}>

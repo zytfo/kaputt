@@ -662,3 +662,155 @@ header {
 .sending .busy {
   background: #101114;
 }
+
+.voiceEntry {
+  position: absolute;
+  bottom: calc(var(--bottom) + 145px);
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+.voiceCall {
+  cursor: default;
+}
+.voiceCall .caption {
+  bottom: calc(var(--bottom) + 76px);
+  text-shadow: 0 1px 5px #000;
+}
+.voiceCall .note {
+  max-width: 36rem;
+  max-height: 36dvh;
+  touch-action: pan-y;
+}
+.voiceCall .caption [role='status'] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+@media (max-height: 560px) {
+  .voiceEntry {
+    bottom: auto;
+    top: var(--top);
+    left: 50%;
+    transform: translateX(-50%);
+    width: auto;
+  }
+}
+
+.welcome {
+  --edge: clamp(20px, 6vw, 80px);
+  --pad: var(--edge);
+}
+.welcome .face {
+  background: #0c1017;
+}
+.city {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, #080f1c99, transparent 24%, #0c10171f 38%, #0c1017eb 71%, #0c1017 87%),
+    url(./vienna.jpg) center top / cover no-repeat;
+}
+.welcome header {
+  top: calc(var(--top) + 10px);
+}
+.welcome header button:first-child {
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.045em;
+  padding: 0;
+  background: none;
+  border: none;
+  backdrop-filter: none;
+}
+.finder {
+  position: absolute;
+  left: 50%;
+  top: 34%;
+  transform: translate(-50%, -50%);
+  width: min(39vw, 20dvh);
+  aspect-ratio: 1;
+  border: 2px solid #fff;
+  border-radius: 22px;
+  mask:
+    linear-gradient(90deg, black 22%, transparent 22% 78%, black 78%),
+    linear-gradient(black 22%, transparent 22% 78%, black 78%);
+  mask-composite: intersect;
+}
+.welcomeActions {
+  position: absolute;
+  left: var(--edge);
+  right: var(--edge);
+  max-width: 440px;
+  bottom: calc(var(--bottom) + 2.5dvh);
+  display: grid;
+  gap: 10px;
+}
+.welcomeActions h1 {
+  font-size: clamp(42px, min(14vw, 7.8dvh), 76px);
+  line-height: 0.99;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  margin-bottom: clamp(10px, 2.5dvh, 30px);
+}
+.welcomeRow {
+  display: flex;
+  gap: 10px;
+}
+.welcomeRow > * {
+  flex: 1;
+  font-size: clamp(13px, 3.8vw, 16px);
+  padding: 0;
+  gap: 7px;
+}
+.welcomeRow .primary,
+.welcomeRow .pill {
+  min-height: 56px;
+}
+.welcomeRow .offline {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #b6bac1;
+}
+.welcomeRow svg {
+  width: 20px;
+  height: 20px;
+}
+.welcomeActions small {
+  color: #c3c6cd;
+  text-align: center;
+}
+@media (min-aspect-ratio: 4/5) {
+  .city {
+    background:
+      linear-gradient(90deg, #0c1017 10%, #0c1017e6 33%, transparent 74%),
+      linear-gradient(#0c101766, transparent 30%, #0c10176b),
+      url(./vienna.jpg) right 35% / max(68vw, 100dvh) auto no-repeat;
+  }
+  .finder {
+    display: none;
+  }
+  .welcomeActions {
+    bottom: 12dvh;
+  }
+}
+@media (max-height: 560px) {
+  .welcomeActions {
+    bottom: var(--bottom);
+    gap: 3px;
+  }
+  .welcomeActions h1 {
+    font-size: 36px;
+  }
+  .welcomeActions h1 br {
+    display: none;
+  }
+  .welcomeRow .primary,
+  .welcomeRow .pill {
+    min-height: 46px;
+  }
+  .finder {
+    display: none;
+  }
+}

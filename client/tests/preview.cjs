@@ -42,9 +42,10 @@ async function run() {
       outcome = 'ok'
     p.on('pageerror', (e) => errors.push(e.message))
     await p.route('https://tile.openstreetmap.org/**', (r) => r.abort())
-    await p.route('**/api/**', async (r) => {
+    await p.route(base + '/api/**', async (r) => {
       const req = r.request(),
         url = new URL(req.url()).pathname
+      if (url === '/api/voice/status') return r.fulfill({ json: { show_and_tell: false } })
       if (url === '/api/health') return r.fulfill({ json: { ok: true, report_preview: enabled } })
       if (url === '/api/reports/preview' && req.method() === 'POST') {
         previews.push(req.postDataBuffer().toString('latin1'))

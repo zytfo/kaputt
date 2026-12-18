@@ -72,6 +72,14 @@ Longer term, let people browse their completed improvements and credit both the 
 
 The read-only public report browser reads `GET /api/map/reports`, requests public details for visible reports and listens to `GET /api/events/stream`. Visibility changes and a 30-second fallback refresh keep the list current if streaming is interrupted. Public reports are not automatically jobs available to volunteers. Do not use the admin status operation or citizen `/verify` to simulate a worker claim or proof.
 
+## Resident landing page and agent calls
+
+At `/`, take a photo, choose one from the library, use the live camera or open My reports. The reporter checks `GET /api/voice/status`. With `show_and_tell: true`, **Talk to agent** opens the same call from the landing page or a photo draft. The local demo never calls the voice API.
+
+Check or correct the pin and tap **Start call**. Only this tap requests the microphone and starts a session. The client sends `citizen_id`, `lat` and `lng` to `POST /api/voice/sessions`. In LiveKit, Percept-1 receives speech and either rear camera video or the selected photo as a repeating video frame. A library photo uses its EXIF pin when present. Its capture time stays local because the voice endpoint has no timestamp field.
+
+Percept speaks English and can file the report directly during the conversation. The backend captures a frame and routes it through the shared pipeline. The client polls My reports during the call to offer a link to a newly added report, including a merge. There is no session-specific filing receipt yet. Check My reports for delayed results. Ending the call stops local media and leaves the room. A failed connection leaves the photo draft available.
+
 ## Photo recognition and location
 
 The reporter checks `GET /api/health` on entry. With `report_preview: true`, the camera discloses the upload and each selected or captured photo immediately starts a cancellable preview. GPS runs independently. No GPS coordinates are included in preview. For gallery uploads, read the original EXIF locally while creating the resized JPEG. Photo coordinates take precedence over a previously saved pin. Without GPS, offer a pin or an explicit **Use my location** action, honoring an opted-in localhost pin. Show the camera timestamp in the draft and in the full report. Preserve the recorded offset, or use GPS time in UTC if the camera time is missing. Never infer capture time from a file modification date. Intake has no capture-time field, so the timestamp travels as a line in the confirmed report note (`text`, returned as `description_raw`). A merge keeps the original report. Album order, event history and filing time still use `created_at`.
@@ -104,8 +112,9 @@ KAPUTT_URL=http://localhost:5173 node tests/field.cjs
 KAPUTT_URL=http://localhost:5173 node tests/browse.cjs
 KAPUTT_URL=http://localhost:5173 node tests/preview.cjs
 KAPUTT_URL=http://localhost:5173 node tests/fullscreen.cjs
+KAPUTT_URL=http://localhost:5173 node tests/voice.cjs
 ```
 
-The first test uses a fresh browser context and fails on unexpected API calls. The second requires a backend with reports and permits only public reads. The third intercepts API calls and tests preview, location recovery, manual pins and explicit submission. Set `CHANNEL=chrome` for installed Chrome and `SHOTS` for an optional screenshot directory.
+The first test uses a fresh browser context and fails on unexpected API calls. The second requires a backend with reports and permits only public reads. The third intercepts API calls and tests preview, location recovery, manual pins and explicit submission. The voice check uses the Vite dev server, Chrome fake media, an intercepted session API and simulated LiveKit transport. Set `CHANNEL=chrome` for installed Chrome and `SHOTS` for an optional screenshot directory.
 
 Run `KAPUTT_ISOLATED_URL=http://127.0.0.1:8000 node tests/jobs.cjs` only against a disposable local FastAPI database with fake providers serving the built client. It writes reports, races two workers for a claim, retries a lost reply and tests returns, resubmission, stale decisions and confirmation across independent browser profiles. Never point it at a shared proxy.

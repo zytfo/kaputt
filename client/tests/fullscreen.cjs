@@ -11,7 +11,7 @@ async function run() {
     })
     p.setDefaultTimeout(5000)
     const btn = (name) => p.getByRole('button', { name, exact: true })
-    await p.route('**/api/**', (r) =>
+    await p.route(base + '/api/**', (r) =>
       r.fulfill({ json: r.request().url().endsWith('/health') ? { ok: true } : [] }),
     )
     await p.goto(base)
