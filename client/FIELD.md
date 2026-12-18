@@ -74,7 +74,7 @@ The read-only public report browser reads `GET /api/map/reports`, requests publi
 
 ## Resident landing page and agent calls
 
-At `/`, take a photo, choose one from the library, use the live camera or open My reports. The reporter checks `GET /api/voice/status`. With `show_and_tell: true`, **Talk to agent** opens the same call from the landing page or a photo draft. The local demo never calls the voice API.
+At `/`, **Take photo** opens the rear viewfinder with native capture as a fallback. **Choose photo** opens the library. The reporter checks `GET /api/voice/status`. With `show_and_tell: true`, **Talk to agent** opens the same call from the landing page or a photo draft. The local demo never calls the voice API.
 
 Check or correct the pin and tap **Start call**. Only this tap requests the microphone and starts a session. The client sends `citizen_id`, `lat` and `lng` to `POST /api/voice/sessions`. In LiveKit, Percept-1 receives speech and either rear camera video or the selected photo as a repeating video frame. A library photo uses its EXIF pin when present. Its capture time stays local because the voice endpoint has no timestamp field.
 
@@ -113,6 +113,7 @@ KAPUTT_URL=http://localhost:5173 node tests/browse.cjs
 KAPUTT_URL=http://localhost:5173 node tests/preview.cjs
 KAPUTT_URL=http://localhost:5173 node tests/fullscreen.cjs
 KAPUTT_URL=http://localhost:5173 node tests/voice.cjs
+KAPUTT_URL=http://localhost:5173 node tests/camera.cjs
 ```
 
 The first test uses a fresh browser context and fails on unexpected API calls. The second requires a backend with reports and permits only public reads. The third intercepts API calls and tests preview, location recovery, manual pins and explicit submission. The voice check uses the Vite dev server, Chrome fake media, an intercepted session API and simulated LiveKit transport. Set `CHANNEL=chrome` for installed Chrome and `SHOTS` for an optional screenshot directory.

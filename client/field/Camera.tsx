@@ -72,7 +72,11 @@ export function Camera({
         if (alive) {
           setLive(false)
           setNative(true)
-          setError('Use the shutter or choose a saved photo.')
+          setError(
+            landing
+              ? 'Tap Take photo again to use your device picker.'
+              : 'Use the shutter or choose a saved photo.',
+          )
         }
       }
     }
@@ -81,7 +85,12 @@ export function Camera({
       alive = false
       media?.getTracks().forEach((t) => t.stop())
     }
-  }, [live])
+  }, [live, landing])
+  function openCamera() {
+    setError('')
+    if (native || !navigator.mediaDevices?.getUserMedia) input.current?.click()
+    else setLive(true)
+  }
   async function take(file?: File, gallery = false) {
     if (!file && !live && !demo) {
       input.current?.click()
@@ -138,7 +147,7 @@ export function Camera({
             fixing?
           </h1>
           <div className="welcomeRow">
-            <button className="primary" onClick={() => take()}>
+            <button className="primary" onClick={openCamera}>
               <Icon id="camera" /> Take photo
             </button>
             {voice || (
@@ -150,14 +159,6 @@ export function Camera({
           <div className="welcomeRow">
             <button onClick={() => library.current?.click()}>
               <Icon id="image" /> Choose photo
-            </button>
-            <button
-              onClick={() => {
-                setError('')
-                setLive(true)
-              }}
-            >
-              <Icon id="video" /> Live camera
             </button>
           </div>
           <small role="status">{error || message}</small>
@@ -184,24 +185,28 @@ export function Camera({
       <div className="shade" />
       <header>
         {top || <Tool icon="x" label="Cancel capture" action={exit} />}
-        <button
-          className="pill"
-          onClick={() => {
-            setError('')
-            if (native && sample !== undefined) {
-              setNative(false)
-            } else setLive(!live)
-          }}
-        >
-          {demo
-            ? 'Demo'
-            : native && sample !== undefined
-              ? 'Use demo'
-              : live
-                ? 'Live'
-                : 'Live camera'}
-          <Icon id="camera" />
-        </button>
+        {landing ? (
+          <Tool icon="x" label="Close camera" action={() => setLive(false)} />
+        ) : (
+          <button
+            className="pill"
+            onClick={() => {
+              setError('')
+              if (native && sample !== undefined) {
+                setNative(false)
+              } else setLive(!live)
+            }}
+          >
+            {demo
+              ? 'Demo'
+              : native && sample !== undefined
+                ? 'Use demo'
+                : live
+                  ? 'Live'
+                  : 'Live camera'}
+            <Icon id="camera" />
+          </button>
+        )}
       </header>
       {!live && !demo && (
         <div className="middle">
