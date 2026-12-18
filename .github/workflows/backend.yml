@@ -64,7 +64,10 @@ jobs:
           ssh -i ~/.ssh/id_deploy "$USER@$HOST" \
             "set -e; cd $DIR; git pull -q --ff-only origin main; cd deploy; \
              export GIT_SHA=\$(git rev-parse HEAD) PROXY_NETWORK=$NET; \
-             docker compose -f compose.yml -f compose.proxy.yml up -d --build backend; \
+             docker compose version; \
+             docker compose -f compose.yml -f compose.proxy.yml build backend; \
+             docker compose -f compose.yml -f compose.proxy.yml up -d --no-deps --force-recreate backend; \
+             docker compose -f compose.yml -f compose.proxy.yml ps backend; \
              docker image prune -f >/dev/null"
       - name: Health check (the new commit is the one running)
         run: |
