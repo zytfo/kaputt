@@ -171,6 +171,30 @@ p { margin: 0.3rem 0; }
   padding: 0.55rem 0.7rem;
 }
 
+.incoming-stack { display: flex; flex-direction: column; gap: 0.6rem; margin: 0 0 1rem; }
+.incoming {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: center;
+  background: #fff7ed;
+  border: 1px solid #fdba74;
+  border-radius: 12px;
+  padding: 0.8rem 1rem;
+}
+.incoming.live { align-items: flex-start; background: #f0fdf4; border-color: #86efac; }
+.incoming.ended { align-items: flex-start; background: #faf7f2; border-color: #e7dfd2; }
+.incoming-copy { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.captions {
+  list-style: none;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  max-height: 9rem;
+  overflow: auto;
+  font-size: 0.92rem;
+}
+.call-audio { position: absolute; width: 0; height: 0; overflow: hidden; }
+
 .photos { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-top: 0.8rem; }
 .photos img, .photo-empty {
   width: 100%;

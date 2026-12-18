@@ -14,6 +14,9 @@ export type Clock = Schemas['Clock']
 export type Providers = Schemas['Providers']
 export type ProviderSlot = Schemas['ProviderSlot']
 export type MapPoint = Schemas['MapPoint']
+export type VoiceStatus = Schemas['VoiceStatus']
+export type OpenCall = Schemas['OpenCall']
+export type VoiceRoom = Schemas['VoiceRoom']
 
 export class ApiError extends Error {
   status: number

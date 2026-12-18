@@ -4,10 +4,12 @@ import {
   subscribeEvents,
   type Department,
   type DepartmentCode,
+  type OpenCall,
   type ReportDetail,
   type ReportSummary,
   type Status,
 } from '../api/client'
+import IncomingCall from '../components/IncomingCall'
 import { DEPARTMENT_CODES, departmentLabel, formatWhen, statusLabel } from '../labels'
 
 const QUEUE_CODES: DepartmentCode[] = ['MA48', 'MA28', 'MA33', 'MA42', 'OPERATOR']
@@ -105,6 +107,11 @@ export default function Department() {
     }
   }, [selectedId])
 
+  function openCallReport(call: OpenCall) {
+    if (QUEUE_CODES.includes(call.department)) setCode(call.department)
+    setSelectedId(call.report_id)
+  }
+
   async function savePhone(event: React.FormEvent) {
     event.preventDefault()
     setPhoneNote(null)
@@ -147,6 +154,8 @@ export default function Department() {
           </select>
         </label>
       </div>
+
+      <IncomingCall onOpenReport={openCallReport} />
 
       <form className="phone-row" onSubmit={savePhone}>
         <label className="field grow">
