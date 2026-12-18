@@ -9,7 +9,7 @@ export const config = {
   runtime: 'nodejs',
 }
 
-const BACKEND = (process.env.BACKEND_URL ?? 'https://speechless-alyse-cyclonically.ngrok-free.dev').replace(/\/$/, '')
+const BACKEND = (process.env.BACKEND_URL ?? 'https://kaputt-api.wildpost.win').replace(/\/$/, '')
 
 export default async function middleware(request: Request): Promise<Response> {
   const url = new URL(request.url)

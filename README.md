@@ -61,8 +61,9 @@ Two Vercel projects from this repo, one per app:
 
 Framework preset Vite; `vercel.json` in each folder sets the build and the SPA routes.
 `middleware.ts` in each folder forwards `/api/*` and `/uploads/*` to the backend, so the apps
-keep using relative paths. Set `BACKEND_URL` in each project (defaults to the team's ngrok
-domain). The backend itself stays on a laptop behind ngrok.
+keep using relative paths. Set `BACKEND_URL` in each project (defaults to
+`https://kaputt-api.wildpost.win`). The backend runs on the team server with Docker Compose,
+see `deploy/README.md`.
 
 ```bash
 cd client && vercel --prod   # first run: link a new project, Root Directory = client
