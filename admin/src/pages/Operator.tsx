@@ -27,6 +27,7 @@ export default function Operator() {
   const [events, setEvents] = useState<ReportEvent[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [advancing, setAdvancing] = useState(false)
+  const [resetting, setResetting] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
 
   useEffect(() => {
@@ -55,6 +56,7 @@ export default function Operator() {
   useEffect(() => {
     let unsub = () => {}
     let dead = false
+    let refreshTimer: number | undefined
     api<ReportEvent[]>('/api/admin/events?limit=50')
       .then((initial) => {
         if (dead) return
@@ -65,6 +67,16 @@ export default function Operator() {
             if (list.some((item) => item.id === event.id)) return list
             return [event, ...list].slice(0, 200)
           })
+          window.clearTimeout(refreshTimer)
+          refreshTimer = window.setTimeout(() => {
+            Promise.all([api<MapPoint[]>('/api/map/reports'), api<Stats>('/api/admin/stats')])
+              .then(([nextPoints, nextStats]) => {
+                if (dead) return
+                setPoints(nextPoints)
+                setStats(nextStats)
+              })
+              .catch(() => {})
+          }, 300)
         })
         if (dead) unsub()
       })
@@ -74,6 +86,7 @@ export default function Operator() {
       })
     return () => {
       dead = true
+      window.clearTimeout(refreshTimer)
       unsub()
     }
   }, [])
@@ -110,6 +123,32 @@ export default function Operator() {
     }
   }
 
+  async function resetDemo() {
+    if (!window.confirm('Wipe every report, reset the clock, and load the seed data?')) return
+    setResetting(true)
+    setNotice(null)
+    try {
+      await api('/api/admin/reset', { method: 'POST' })
+      const [nextClock, nextStats, nextPoints, nextProviders, nextEvents] = await Promise.all([
+        api<Clock>('/api/admin/clock'),
+        api<Stats>('/api/admin/stats'),
+        api<MapPoint[]>('/api/map/reports'),
+        api<Providers>('/api/admin/providers'),
+        api<ReportEvent[]>('/api/admin/events?limit=50'),
+      ])
+      setClock(nextClock)
+      setStats(nextStats)
+      setPoints(nextPoints)
+      setProviders(nextProviders)
+      setEvents(nextEvents)
+      setNotice('Demo reset. Seed reports are loaded and the clock is back to now.')
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : String(err))
+    } finally {
+      setResetting(false)
+    }
+  }
+
   async function switchProvider(field: (typeof PROVIDER_FIELDS)[number][0], value: string) {
     setNotice(null)
     try {
@@ -136,8 +175,11 @@ export default function Operator() {
             <strong>{clock ? formatWhen(clock.now) : '…'}</strong>
             <div className="muted">{clock ? `Offset ${clock.offset_days} days` : ''}</div>
           </div>
-          <button type="button" onClick={advance} disabled={advancing || !clock}>
+          <button type="button" onClick={advance} disabled={advancing || resetting || !clock}>
             {advancing ? 'Advancing…' : '+7 days'}
+          </button>
+          <button type="button" className="danger" onClick={resetDemo} disabled={resetting || advancing}>
+            {resetting ? 'Resetting…' : 'Reset demo'}
           </button>
         </div>
       </div>
@@ -197,13 +239,14 @@ export default function Operator() {
           <h2>Map</h2>
           {points && points.length === 0 && <p className="muted">No reports on the map yet.</p>}
           {!points && !error && <p className="muted">Loading map…</p>}
-          {points && points.length > 0 && <ReportMap points={points} />}
+          {points && <ReportMap points={points} />}
           <ul className="legend">
             <li><i className="swatch status-routed" /> Routed</li>
             <li><i className="swatch status-in_progress" /> In progress</li>
             <li><i className="swatch status-resolved" /> Resolved</li>
             <li><i className="swatch status-verified" /> Verified</li>
             <li><i className="swatch status-rejected" /> Rejected</li>
+            <li>Orange heat is where reports pile up. Zoom in to split a cluster.</li>
           </ul>
         </section>
         <section className="panel feed">

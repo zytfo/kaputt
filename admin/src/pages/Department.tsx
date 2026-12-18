@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   api,
+  subscribeEvents,
   type Department,
   type DepartmentCode,
   type ReportDetail,
@@ -23,12 +24,8 @@ export default function Department() {
   const [detailError, setDetailError] = useState<string | null>(null)
 
   const current = departments.find((item) => item.code === code)
-
-  useEffect(() => {
-    api<Department[]>('/api/admin/departments')
-      .then(setDepartments)
-      .catch(() => setDepartments([]))
-  }, [])
+  const selectedIdRef = useRef<number | null>(null)
+  selectedIdRef.current = selectedId
 
   useEffect(() => {
     setPhone(current?.phone ?? '')
@@ -36,20 +33,56 @@ export default function Department() {
   }, [current?.code, current?.phone])
 
   useEffect(() => {
-    let cancelled = false
-    setReports(null)
-    setListError(null)
-    api<ReportSummary[]>(`/api/admin/reports?department=${code}`)
-      .then((rows) => {
-        if (cancelled) return
+    let dead = false
+    let timer: number | undefined
+    let openReportChanged = false
+
+    async function loadQueue(initial: boolean) {
+      if (initial) {
+        setReports(null)
+        setListError(null)
+      }
+      try {
+        const [rows, nextDepartments] = await Promise.all([
+          api<ReportSummary[]>(`/api/admin/reports?department=${code}`),
+          api<Department[]>('/api/admin/departments'),
+        ])
+        if (dead) return
         setReports(rows)
+        setDepartments(nextDepartments)
         setSelectedId((prev) => (prev && rows.some((row) => row.id === prev) ? prev : (rows[0]?.id ?? null)))
-      })
-      .catch((error: Error) => {
-        if (!cancelled) setListError(error.message)
-      })
+      } catch (error) {
+        if (!dead && initial) setListError(error instanceof Error ? error.message : String(error))
+      }
+    }
+
+    function loadOpenReport(reportId: number) {
+      api<ReportDetail>(`/api/reports/${reportId}`)
+        .then((row) => {
+          if (!dead && selectedIdRef.current === reportId) setDetail(row)
+        })
+        .catch((error: Error) => {
+          if (!dead && selectedIdRef.current === reportId) setDetailError(error.message)
+        })
+    }
+
+    void loadQueue(true)
+    const unsubscribe = subscribeEvents({}, (event) => {
+      if (event.report_id === selectedIdRef.current) openReportChanged = true
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        const refreshOpen = openReportChanged
+        openReportChanged = false
+        void loadQueue(false)
+        const openId = selectedIdRef.current
+        if (refreshOpen && openId != null) loadOpenReport(openId)
+      }, 300)
+    })
+
     return () => {
-      cancelled = true
+      dead = true
+      window.clearTimeout(timer)
+      unsubscribe()
     }
   }, [code])
 

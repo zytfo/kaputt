@@ -222,6 +222,7 @@ p { margin: 0.3rem 0; }
 
 .clock-box {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.8rem;
   align-items: center;
   background: #fffdf8;
