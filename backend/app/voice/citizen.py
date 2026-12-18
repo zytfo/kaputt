@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from .. import db, repo
+from .. import clock, db, repo
 from ..agent.pipeline import ReportIntake, create_report
 from ..config import settings
 from ..errors import ApiError
@@ -21,7 +21,8 @@ The resident's camera is on; look at what they show you.
 - As soon as you understand the problem, call file_report with one sentence describing what you see
   and what is wrong. Do not ask for an address; their location is already known.
 - Then tell them the result from the tool in one sentence, and ask if there is anything else.
-- If they ask about earlier reports, call check_my_reports.
+- If they ask about earlier reports or when something will be fixed, call check_my_reports and
+  tell them what it says, including any promised date. Never guess a date it does not give.
 - If someone could get hurt, tell them to call 112 first.
 Speak English."""
 
@@ -47,13 +48,43 @@ class CitizenCall:
         return result.message
 
     async def check_my_reports(self) -> str:
-        """Look up the resident's reports and their status."""
+        """Look up the resident's reports: status, and what happens next (promised date, worker, reason)."""
         async with db.pool.connection() as conn:
-            reports = await repo.list_for_citizen(conn, self.citizen_id)
-        if not reports:
+            rows = await (await conn.execute(
+                """select r.id, r.title, r.address, r.status, r.created_at, r.rejection_reason,
+                          r.assignee_worker_id, r.merged_into_id, r.reporter_count,
+                          (select c.promised_date from calls c where c.report_id = r.id
+                             and c.promised_date is not null order by c.id desc limit 1) as promised
+                   from reports r join report_subscribers s on s.report_id = r.id
+                   where s.citizen_id = %s order by r.created_at desc limit 5""", (self.citizen_id,))).fetchall()
+            now = await clock.now()
+        if not rows:
             return "The resident has no reports yet."
-        return "; ".join(f"Report {r.id}: {r.title} at {r.address}, status {r.status.replace('_', ' ')}"
-                         for r in reports[:5])
+        return " ".join(_describe(r, now) for r in rows)
+
+
+def _describe(r, now) -> str:
+    days = (now - r["created_at"]).days
+    when = "today" if days == 0 else "yesterday" if days == 1 else f"{days} days ago"
+    where = f" at {r['address']}" if r["address"] else ""
+    others = f", {r['reporter_count']} residents reported it" if r["reporter_count"] > 1 else ""
+    text = f"Report {r['id']}, {r['title']}{where}, filed {when}{others}: "
+    status = r["status"]
+    if r["merged_into_id"]:
+        return text + f"same issue as report {r['merged_into_id']}, follow that one."
+    if status == "rejected":
+        return text + f"the city could not take it: {r['rejection_reason'] or 'no reason given'}."
+    if status == "verified":
+        return text + "fixed and confirmed."
+    if status == "resolved":
+        return text + "the city says it is fixed; waiting for a resident to confirm with a photo."
+    if r["assignee_worker_id"]:
+        return text + "a city worker is on it."
+    if status == "in_progress" and r["promised"]:
+        return text + f"in progress, the department promised a fix by {r['promised']:%A %-d %B}."
+    if status == "in_progress":
+        return text + "in progress at the department."
+    return text + "sent to the department, waiting for them to start."
 
 
 def tools_for(call: CitizenCall) -> list:

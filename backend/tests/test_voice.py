@@ -80,7 +80,7 @@ async def test_check_my_reports_tool(app):
     await new_report("broken bin", citizen_id=cid)
     ctx = citizen.CitizenCall(citizen_id=cid, lat=48.2, lng=16.3, frame=lambda: None)
     answer = await ctx.check_my_reports()
-    assert "broken bin" in answer.lower() and "routed" in answer
+    assert "broken bin" in answer.lower() and "sent to the department" in answer
 
 
 async def test_mazed_call_opens_a_room_and_waits_for_the_department(client, admin_headers, mazed_voice):
@@ -219,3 +219,28 @@ async def test_open_calls_list_for_the_department_phone(client, admin_headers, m
 
     await department.DepartmentCall(report_id=rid, call_id=calls[0]["call_id"], room=room).record_outcome("Thursday", 2)
     assert (await client.get("/api/admin/voice/calls", headers=admin_headers)).json() == []
+
+
+async def test_check_my_reports_tells_what_happens_next(app):
+    from datetime import date
+
+    from app.voice import citizen
+
+    cid = str(uuid.uuid4())
+    promised = await new_report("pothole", citizen_id=cid)
+    rejected = await new_report("broken bench", citizen_id=cid, lat=48.23, lng=16.41)
+    worker = await new_report("street light out", citizen_id=cid, lat=48.19, lng=16.33)
+    async with db.pool.connection() as conn:
+        await conn.execute("update reports set status = 'in_progress' where id = %s", (promised,))
+        await conn.execute(
+            """insert into calls (report_id, direction, outcome, promised_date, created_at)
+               values (%s, 'outbound', 'fix promised', %s, now())""", (promised, date(2026, 12, 24)))
+        await conn.execute("update reports set status = 'rejected', rejection_reason = 'private property' "
+                           "where id = %s", (rejected,))
+        await conn.execute("update reports set status = 'in_progress', assignee_worker_id = 'w' where id = %s",
+                           (worker,))
+    answer = await citizen.CitizenCall(citizen_id=cid, lat=48.2, lng=16.3, frame=lambda: None).check_my_reports()
+    assert "promised a fix by Thursday 24 December" in answer
+    assert "could not take it: private property" in answer
+    assert "a city worker is on it" in answer.lower()
+    assert "days ago" in answer or "today" in answer
