@@ -1,6 +1,8 @@
 import { useRef, useState, useEffect, type ReactNode, type PointerEvent } from 'react'
 import { nameOf, place, states, team, time, type Job } from './helpers'
 const paths = {
+  shield: 'M12 2 4 5v6c0 5 3.5 9 8 11 4.5-2 8-6 8-11V5z M8.5 11.5l2.4 2.4 4.8-5',
+  external: 'M5 19 19 5M6 5h13v13',
   mic: 'M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z M5 10v1a7 7 0 0 0 14 0v-1 M12 18v4 M9 22h6',
   camera:
     'M3 6h4l2-3h6l2 3h4q1 0 1 1v12q0 1-1 1H3q-1 0-1-1V7q0-1 1-1 M17 13a5 5 0 1 1-10 0 5 5 0 1 1 10 0',

@@ -136,3 +136,226 @@ summary {
   height: 20px;
   accent-color: white;
 }
+
+.albumItem {
+  position: relative;
+  min-height: 0;
+}
+.albumItem .tile {
+  width: 100%;
+  height: 100%;
+}
+.chainBadge {
+  margin-left: auto;
+  padding: 0;
+  min-width: 44px;
+  font-size: 13px;
+  filter: drop-shadow(0 1px 3px #000b);
+}
+.chainBadge svg {
+  width: 23px;
+  height: 23px;
+}
+.albumItem .chainBadge {
+  position: absolute;
+  z-index: 2;
+  right: calc(6% - 8px);
+  top: 34px;
+}
+.albumItem .chainBadge svg {
+  background: #101114aa;
+  border-radius: 50%;
+  padding: 5px;
+  width: 28px;
+  height: 28px;
+}
+.albumItem .chainBadge span {
+  display: none;
+}
+@media (min-width: 760px) {
+  .albumItem .chainBadge {
+    right: calc(6% - 4px);
+    top: 54px;
+  }
+  .albumItem .chainBadge svg {
+    width: 36px;
+    height: 36px;
+    padding: 7px;
+  }
+}
+@media (max-width: 480px) {
+  .chainBadge span {
+    display: none;
+  }
+}
+.chainCheck {
+  border-block: 1px solid #ffffff24;
+}
+.chainCheck button,
+.chainTrail li > * {
+  width: 100%;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  padding: 0;
+  text-align: left;
+}
+.chainCheck svg,
+.citySource svg {
+  width: 18px;
+  height: 18px;
+}
+.chainCheck button svg:last-child,
+.chainTrail time {
+  margin-left: auto;
+}
+.chainCheck button[aria-expanded='true'] svg:last-child {
+  transform: rotate(90deg);
+}
+.chainTrail,
+.chainCheck > p {
+  padding: 2px 0 16px;
+}
+.chainTrail [role='alert'] {
+  color: #ff9090;
+  font-weight: 700;
+}
+.chainTrail small,
+.chainTrail time {
+  color: #bcc1cc;
+  font-size: 13px;
+  font-weight: 450;
+}
+.chainTrail p {
+  margin-top: 6px;
+}
+.chainTrail ol,
+.rankings {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.chainTrail ol {
+  margin: 10px 0;
+}
+.chainTrail li {
+  border-top: 1px solid #ffffff14;
+  font-size: 14px;
+}
+.chainTrail li > * {
+  gap: 6px;
+}
+
+/* The public registry uses the same Vienna photograph as the camera landing page. */
+.repairTimes {
+  --edge: clamp(18px, 5vw, 36px);
+  min-height: 100dvh;
+  background: #0c1017;
+  font-variant-numeric: tabular-nums;
+}
+.cityHero,
+.cityBody {
+  max-width: 700px;
+  margin: auto;
+  padding-inline: var(--edge);
+}
+.cityHero {
+  padding-top: var(--top);
+  padding-bottom: 28px;
+  background:
+    linear-gradient(#0c101772, #0c101736 22%, #0c1017c9 68%, #0c1017),
+    url(../field/vienna.jpg) center 36% / cover;
+  text-shadow: 0 1px 6px #0008;
+}
+.cityNav,
+.rankHead,
+.rankTitle {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.cityNav {
+  align-items: center;
+}
+.cityNav a {
+  font-size: 20px;
+  letter-spacing: -0.05em;
+  padding: 0;
+}
+.cityHero h1 {
+  font-size: clamp(32px, 10.8vw, 62px);
+  letter-spacing: -0.055em;
+  line-height: 1;
+  margin: clamp(34px, 7vh, 68px) 0 12px;
+}
+.cityHero p,
+.citySource,
+.rankHead,
+.rankTitle small,
+.rankings dt {
+  color: #b6becb;
+  font-size: 13px;
+  font-weight: 500;
+}
+.cityBody {
+  padding-bottom: calc(var(--bottom) + 22px);
+}
+.rankHead {
+  border-bottom: 1px solid #ffffff30;
+  padding-bottom: 10px;
+}
+.rankings li {
+  padding: 17px 0;
+  border-bottom: 1px solid #ffffff1c;
+}
+.rankTitle h2,
+.rankTitle strong {
+  font-size: clamp(17px, 4.7vw, 22px);
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+}
+.rankTitle small {
+  white-space: nowrap;
+  letter-spacing: 0;
+}
+.rankTitle h2 small {
+  display: inline-block;
+  margin-left: 8px;
+}
+.rankTitle strong {
+  white-space: nowrap;
+}
+.timeBar {
+  background: #ffffff21;
+  margin: 10px 0;
+  height: 4px;
+  border-radius: 4px;
+}
+.timeBar div {
+  background: #f3f5fa;
+  height: 100%;
+  border-radius: inherit;
+}
+.rankings dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1fr auto;
+  gap: 6px;
+}
+.rankings dl div:last-child {
+  text-align: right;
+}
+.rankings dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+}
+.citySource {
+  padding-top: 20px;
+  line-height: 1.5;
+}
+.citySource a {
+  color: white;
+  padding: 0;
+}

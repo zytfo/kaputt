@@ -384,6 +384,7 @@ export default function Report() {
             <button className="primary" onClick={gallery}>
               My reports
             </button>
+            {!demoMode && <Link to="/city">Vienna repair times</Link>}
             <Link to={fieldPath('/worker')}>Worker</Link>
             <Fullscreen close={() => open('')} />
             <a href={demoMode ? '/' : '/?demo=1'}>{demoMode ? 'Exit demo' : 'Try device demo'}</a>

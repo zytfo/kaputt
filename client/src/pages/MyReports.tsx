@@ -1,3 +1,4 @@
+import { Blockchain, ChainBadge } from './Blockchain'
 import { demoMode, fieldPath } from '../api/field'
 import { captureNote, photoTime } from '../../field/metadata'
 import { listDemo, demoReport } from '../api/demo'
@@ -35,7 +36,8 @@ export default function MyReports() {
     go = useNavigate(),
     loc = useLocation()
   const { value: list, error } = useRefresh(
-    () => (demoMode ? listDemo() : api<ReportSummary[]>('/api/reports?citizen_id=' + getCitizenId())),
+    () =>
+      demoMode ? listDemo() : api<ReportSummary[]>('/api/reports?citizen_id=' + getCitizenId()),
     'album',
   )
   const [info, show] = useState(false)
@@ -53,7 +55,8 @@ export default function MyReports() {
   const notice = loc.state
   const receipt = notice?.emergency ? (
     <div className="toast alert" role="alert">
-      {notice.emergency.message} <a href={'tel:' + notice.emergency.phone}>{notice.emergency.phone}</a>
+      {notice.emergency.message}{' '}
+      <a href={'tel:' + notice.emergency.phone}>{notice.emergency.phone}</a>
       <p>{notice.message}</p>
     </div>
   ) : notice?.message ? (
@@ -92,7 +95,10 @@ export default function MyReports() {
       <div className="album">
         <div className="tiles">
           {list.slice(n * size, n * size + size).map((j) => (
-            <Tile key={j.id} job={j} open={() => open(j)} />
+            <div className="albumItem" key={j.id}>
+              <Tile job={j} open={() => open(j)} />
+              {!demoMode && <ChainBadge chain={j.chain} />}
+            </div>
           ))}
         </div>
       </div>
@@ -142,7 +148,8 @@ export default function MyReports() {
   const [label, icon] = states[r.status]
   const taken = detail?.id === r.id && captureNote(detail.description_raw)
   const compare =
-    r.status === 'resolved' || (r.status === 'verified' && detail?.id === r.id && detail.photo_after_url)
+    r.status === 'resolved' ||
+    (r.status === 'verified' && detail?.id === r.id && detail.photo_after_url)
   return (
     <>
       <Deck
@@ -169,6 +176,7 @@ export default function MyReports() {
             </a>
           )}
           <Tool style="center" icon="camera" label="Camera" action={camera} />
+          {!demoMode && <ChainBadge chain={r.chain} />}
         </header>
         <div className="middle">
           <button
@@ -214,12 +222,16 @@ export default function MyReports() {
             {r.address} · {team(r.department)}
           </p>
           {detail?.rejection_reason && <p>{detail.rejection_reason}</p>}
-          {detail?.events.map((e) => (
-            <div key={e.id}>
-              <small>{time(e.created_at)}</small>
-              <p>{e.message}</p>
-            </div>
-          ))}
+          {!demoMode && <Blockchain key={r.id} id={r.id} />}
+          {detail?.id === r.id &&
+            detail.events
+              .filter((e) => e.type !== 'chain_anchored')
+              .map((e) => (
+                <div key={e.id}>
+                  <small>{time(e.created_at)}</small>
+                  <p>{e.message}</p>
+                </div>
+              ))}
         </Sheet>
       )}
     </>

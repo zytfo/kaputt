@@ -9,13 +9,20 @@ This is the product direction. The complete handoff works across devices on the 
 | Entry | Available now |
 |---|---|
 | `/` | Live camera or saved photo, automatic preview when available, GPS or manual pin, optional edit and explicit submission. |
-| `/reports` and `/reports/:id` | Personal album, fullscreen report, current status and event history. |
+| `/reports` and `/reports/:id` | Personal album, fullscreen report, current status, event history and blockchain verification. |
+| `/city` | Public Vienna repair times from the registry. No sign-in or wallet required. |
 | `/reports/:id/confirm` | Compare worker proof and confirm or return it. For department resolutions, upload a citizen photo for AI verification. Completed photo pairs can be compared. |
 | `/worker` | Live queue grouped by state. Tap a job to claim, photograph a repair or compare pending proof. |
 | `/worker/reports` | Read-only browsing of public reports, status filters, directions and comparisons when both photos exist. |
 | `/?demo=1` and `/worker?demo=1` | Staged suggestions, job claims, proof, reporter approval, returns and retries. Both roles share local data in the same browser profile and origin. |
 
 Run `npm ci` and `npm run dev` from `client/`. Vite proxies to localhost:8000 by default. For the shared backend, set `BACKEND_URL` in the shell using the team's [.env.example](../.env.example). For a deployed demo, rebuild `client/dist` on the host and verify both `/` and `/worker` over HTTPS. A successful HTML response alone does not confirm the route renders.
+
+## Public record
+
+Open **Kaputt → Vienna repair times** or share `/city`. The client reads `GET /api/chain/departments` without a citizen ID. It sorts by average days to fix, slowest first. Departments without fixes appear last. A resolution counts toward repair time even while awaiting resident confirmation. Reopened reports count as open.
+
+In **My reports**, the shield links to the filing transaction when the API supplies an explorer URL. It indicates that a filing was recorded. Only the central status icon shows whether the repair is complete. Tap the location on a fullscreen report and expand **Check on the blockchain** to read `GET /api/reports/{id}/chain`. While open, the trail listens for `chain_anchored` events for this report. Each transaction links to Snowtrace when available. Offline test data has no explorer links. The device demo stays local.
 
 ## Hide the mobile address bar
 
@@ -114,8 +121,9 @@ KAPUTT_URL=http://localhost:5173 node tests/preview.cjs
 KAPUTT_URL=http://localhost:5173 node tests/fullscreen.cjs
 KAPUTT_URL=http://localhost:5173 node tests/voice.cjs
 KAPUTT_URL=http://localhost:5173 node tests/camera.cjs
+KAPUTT_URL=http://localhost:5173 node tests/chain.cjs
 ```
 
-The first test uses a fresh browser context and fails on unexpected API calls. The second requires a backend with reports and permits only public reads. The third intercepts API calls and tests preview, location recovery, manual pins and explicit submission. The voice check uses the Vite dev server, simulated media, an intercepted session API and simulated LiveKit transport. Run it with `CHANNEL=firefox` after installing Playwright Firefox to cover both permission failures in Firefox. Set `CHANNEL=chrome` for installed Chrome and `SHOTS` for an optional screenshot directory.
+The chain check intercepts registry and stream traffic and also runs with `CHANNEL=firefox`. The first test uses a fresh browser context and fails on unexpected API calls. The second requires a backend with reports and permits only public reads. The third intercepts API calls and tests preview, location recovery, manual pins and explicit submission. The voice check uses the Vite dev server, simulated media, an intercepted session API and simulated LiveKit transport. Run it with `CHANNEL=firefox` after installing Playwright Firefox to cover both permission failures in Firefox. Set `CHANNEL=chrome` for installed Chrome and `SHOTS` for an optional screenshot directory.
 
 Run `KAPUTT_ISOLATED_URL=http://127.0.0.1:8000 node tests/jobs.cjs` only against a disposable local FastAPI database with fake providers serving the built client. It writes reports, races two workers for a claim, retries a lost reply and tests returns, resubmission, stale decisions and confirmation across independent browser profiles. Never point it at a shared proxy.
