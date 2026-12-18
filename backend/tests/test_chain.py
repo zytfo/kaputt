@@ -58,8 +58,32 @@ async def test_reports_from_before_the_registry_are_backfilled(client):
     await force_status(rid, "in_progress")  # a status change for a report never filed
     await anchor.run_once()
     kinds = await jobs(rid)
-    assert ("file", "in_progress", "done") in kinds  # filed with its current status
+    # filed as of its creation, then its current status; the stray earlier job is skipped
+    assert ("file", "routed", "done") in kinds
     assert ("status", "in_progress", "skipped") in kinds
+    assert kinds.count(("status", "in_progress", "done")) == 1
+
+
+async def test_backfill_keeps_the_real_time_to_fix(client):
+    from datetime import timedelta
+
+    from app import clock
+
+    rid = await new_report("pothole")
+    now = await clock.now()
+    async with db.pool.connection() as conn:
+        await conn.execute("delete from chain_jobs where report_id = %s", (rid,))
+        await conn.execute("alter table reports disable trigger reports_chain")
+        await conn.execute("update reports set status = 'verified', created_at = %s, updated_at = %s where id = %s",
+                           (now - timedelta(days=6), now, rid))
+        await conn.execute("alter table reports enable trigger reports_chain")
+    await anchor.run_once()
+    from app.adapters.chain import FakeChain
+    from app.agent import chain_stats
+
+    evs = [e for e in await FakeChain().read_events() if e["id"] == rid]
+    row = chain_stats.compute(evs, now=int(now.timestamp()))[0]
+    assert row["avg_days_to_fix"] == 6.0
 
 
 async def test_failures_are_retried_and_later_jobs_wait(client, monkeypatch):

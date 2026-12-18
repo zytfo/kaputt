@@ -62,10 +62,17 @@ async def content_hash(conn, report_id: int) -> str:
 
 async def _backfill(conn) -> None:
     """Reports created before the registry (or the trigger) get a filing with their current status."""
-    await conn.execute(
+    filed = await (await conn.execute(
         """insert into chain_jobs (report_id, kind, status, at)
-           select id, 'file', status, updated_at from reports r
-           where not exists (select 1 from chain_jobs j where j.report_id = r.id and j.kind = 'file')""")
+           select id, 'file', 'routed', created_at from reports r
+           where not exists (select 1 from chain_jobs j where j.report_id = r.id and j.kind = 'file')
+           order by id returning report_id""")).fetchall()
+    if filed:  # then the current status, as its own change (after the filing, so it is not skipped)
+        await conn.execute(
+            """insert into chain_jobs (report_id, kind, status, at)
+               select id, 'status', status, updated_at from reports
+               where id = any(%s) and status not in ('new', 'routed') order by id""",
+            ([r["report_id"] for r in filed],))
 
 
 async def run_once(ignore_backoff: bool = False) -> int:
