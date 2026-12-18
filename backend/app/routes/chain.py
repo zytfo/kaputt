@@ -30,8 +30,11 @@ async def chain_trail(report_id: int):
 
     matches = None
     if filed:
-        anchored = (await chain.read_hash(filed["registry_id"] or report_id) if real else None) or filed["content_hash"]
-        matches = anchored.removeprefix("0x") == now_hash
+        try:
+            anchored = (await chain.read_hash(filed["registry_id"] or report_id) if real else None) or filed["content_hash"]
+            matches = anchored.removeprefix("0x") == now_hash
+        except Exception:  # RPC down or rate-limited: show the trail, leave the check open
+            matches = None
     address = chain.address if real else None
     return ChainTrail(network=network, contract_address=address, contract_url=address_url(address),
                       content_hash=("0x" + filed["content_hash"]) if filed else None, matches=matches,

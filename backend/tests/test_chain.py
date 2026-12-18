@@ -311,3 +311,49 @@ async def test_registry_scan_without_configured_deployment_block(monkeypatch):
     monkeypatch.setattr(w3.eth, "get_logs", track)
     assert len(await fuji.read_events()) == 2
     assert ranges == [receipt.blockNumber]
+
+
+async def test_reading_events_rides_out_rpc_rate_limits(monkeypatch):
+    """The public Fuji RPC answers 429 when we read history in a burst; wait and retry."""
+    from web3 import EthereumTesterProvider, Web3
+
+    w3 = Web3(EthereumTesterProvider())
+    me = w3.eth.accounts[0]
+    deploy = w3.eth.contract(abi=ARTIFACT["abi"], bytecode=ARTIFACT["bytecode"]).constructor().transact({"from": me})
+    address = w3.eth.wait_for_transaction_receipt(deploy).contractAddress
+    fuji = chain_adapter.FujiChain(w3=w3, address=address, sender=me)
+    await fuji.file_report(9, "0x" + "cd" * 32, "roads", "MA28", "u2edk8", "routed", 1_800_000_000)
+    monkeypatch.setattr(chain_adapter, "RPC_RETRY_S", 0)
+    real, calls = w3.eth.get_logs, {"n": 0}
+
+    def flaky(params):
+        calls["n"] += 1
+        if calls["n"] <= 2:
+            raise RuntimeError("429 Client Error: Too Many Requests")
+        return real(params)
+
+    monkeypatch.setattr(w3.eth, "get_logs", flaky)
+    evs = await fuji.read_events()
+    assert [e["event"] for e in evs] == ["filed", "status"] and calls["n"] >= 3
+
+
+async def test_trail_survives_an_unreachable_chain(client, monkeypatch):
+    from app.routes import chain as chain_route
+
+    rid = await new_report("pothole")
+    await anchor.run_once()
+
+    class Down:  # a real chain whose RPC refuses us
+        network, address = "fuji", "0x" + "11" * 20
+
+        def tx_url(self, tx_hash):
+            return f"https://testnet.snowtrace.io/tx/{tx_hash}"
+
+        async def read_hash(self, report_id):
+            raise RuntimeError("429 Client Error: Too Many Requests")
+
+    monkeypatch.setattr(chain_route, "get_chain", lambda: Down())
+    async with db.pool.connection() as conn:
+        await conn.execute("update chain_jobs set network = 'fuji' where report_id = %s", (rid,))
+    r = await client.get(f"/api/reports/{rid}/chain")
+    assert r.status_code == 200 and r.json()["matches"] is None

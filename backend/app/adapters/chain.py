@@ -13,6 +13,20 @@ ARTIFACT = Path(__file__).resolve().parents[3] / "chain" / "KaputtRegistry.json"
 EXPLORER = "https://testnet.snowtrace.io"
 RECEIPT_TIMEOUT_S = 90
 LOG_CHUNK = 100  # the public Fuji RPC caps eth_getLogs at 100 blocks per request
+RPC_RETRY_S = 2.0  # first wait after a refused (rate-limited) RPC call; doubles each time
+RPC_TRIES = 6
+LOG_PACE_S = 0.1  # between log chunks, so a long history does not trip the rate limit
+
+
+async def _rpc(fn, *args):
+    """Call a blocking web3 function off the loop, retrying when the RPC rate-limits us."""
+    for attempt in range(RPC_TRIES):
+        try:
+            return await asyncio.to_thread(fn, *args)
+        except Exception as e:
+            if "429" not in str(e) or attempt == RPC_TRIES - 1:
+                raise
+            await asyncio.sleep(RPC_RETRY_S * 2 ** attempt)
 
 
 def text32(raw: bytes) -> str:
@@ -109,13 +123,13 @@ class FujiChain:
     async def read_events(self) -> list[dict]:
         """All registry events, read from the chain in chunks (public RPCs cap the block range)."""
         async with self._read_lock:
-            latest = await asyncio.to_thread(lambda: self.w3.eth.block_number)
+            latest = await _rpc(lambda: self.w3.eth.block_number)
             start = self._cursor
             if start is None:
                 start = await asyncio.to_thread(self._deployment_block, latest)
             while start <= latest:
                 end = min(start + LOG_CHUNK - 1, latest)
-                raw = await asyncio.to_thread(self.w3.eth.get_logs, {
+                raw = await _rpc(self.w3.eth.get_logs, {
                     "address": self.address, "fromBlock": start, "toBlock": end})  # both events, one request
                 logs = [self._decode(r) for r in sorted(raw, key=lambda r: (r["blockNumber"], r["logIndex"]))]
                 logs = [l for l in logs if l is not None]
@@ -128,11 +142,13 @@ class FujiChain:
                         self._events.append({"event": "status", "id": l.args.id, "at": l.args.at,
                                              "status": text32(l.args.status)})
                 start = end + 1
-                self._cursor = start
+                self._cursor = start  # progress survives a failure: the next call goes on from here
+                if start <= latest and LOG_PACE_S:
+                    await asyncio.sleep(LOG_PACE_S)
             return list(self._events)
 
     async def read_hash(self, report_id) -> str | None:
-        content_hash, _, filed_at, _ = await asyncio.to_thread(self.contract.functions.reports(report_id).call)
+        content_hash, _, filed_at, _ = await _rpc(self.contract.functions.reports(report_id).call)
         return "0x" + bytes(content_hash).hex() if filed_at else None
 
     def tx_url(self, tx_hash: str) -> str:
