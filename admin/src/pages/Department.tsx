@@ -226,7 +226,7 @@ export default function Department() {
 
 const WORKER_EVENTS = new Set(['claimed', 'proof_submitted', 'review_returned'])
 const CLOSED = new Set<Status>(['resolved', 'verified', 'rejected'])
-const REVIEW_LABEL = { pending: 'Waiting for the reporter', returned: 'Reporter sent it back', confirmed: 'Reporter confirmed the fix' }
+const REVIEW_LABEL = { pending: 'Waiting for the reporter', returned: 'Sent back to the worker', confirmed: 'Reporter confirmed the fix' }
 
 function ReportDetailView({
   detail,

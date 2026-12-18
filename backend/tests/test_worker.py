@@ -141,6 +141,42 @@ async def test_merged_reporter_can_review_first_decision_wins(client):
     assert (await review(client, rid, a, pid, "reopen")).json()["code"] == "stale_review"
 
 
+async def test_rejected_proof_stays_open_and_returns_to_the_worker(client, monkeypatch):
+    from app.adapters import llm
+    from app.models import VerifyJudgement
+
+    class Scripted:
+        def __init__(self):
+            self.calls = 0
+
+        async def complete_json(self, **_):
+            self.calls += 1
+            if self.calls == 1:
+                return VerifyJudgement(fixed=False, reason="The AFTER photo shows drink cans, not the street lamp.")
+            return VerifyJudgement(fixed=True, reason="Looks fixed.")
+
+    cid = str(uuid.uuid4())
+    rid = await new_report("flickering lamp", citizen_id=cid)
+    me = W()
+    await claim(client, rid, me)
+    model = Scripted()
+    monkeypatch.setattr(llm, "vision", lambda: model)
+    job = check("POST", "/api/worker/reports/{report_id}/proof", await proof(client, rid, me), 201)
+    assert job["status"] == "in_progress" and job["photo_after_url"] is None
+    assert job["proof"]["ai_check"]["fixed"] is False
+    assert job["review"] == {
+        "state": "returned",
+        "note": "The AFTER photo shows drink cans, not the street lamp.",
+    }
+    detail = (await client.get(f"/api/reports/{rid}")).json()
+    assert detail["status"] == "in_progress" and detail["photo_after_url"] is None
+    assert [e["type"] for e in detail["events"]].count("review_returned") == 1
+    assert "verify_requested" not in [e["type"] for e in detail["events"]]
+    assert (await review(client, rid, cid, job["proof"]["id"], "confirm")).json()["code"] == "stale_review"
+    again = check("POST", "/api/worker/reports/{report_id}/proof", await proof(client, rid, me), 201)
+    assert again["status"] == "resolved" and again["review"]["state"] == "pending"
+
+
 async def test_proof_survives_llm_outage_without_ai_check(client, monkeypatch):
     from app.adapters import llm
 

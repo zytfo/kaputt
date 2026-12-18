@@ -109,6 +109,11 @@ async def submit_proof(report_id: int, worker_id: str, attempt_id: str, photo: b
         report = await repo.get_detail(conn, report_id)
 
     judgement = await _ai_check(report, photo)  # no connection held during the model call
+    # No model: the reporter still decides. A model that rejects the photo sends it back
+    # to the same worker and leaves the report open.
+    accepted = judgement is None or judgement.fixed
+    returned_note = None if accepted else (
+        (judgement.reason or "").strip()[:500] or "The photo does not show the fix.")
 
     async with db.pool.connection() as conn:
         async with conn.transaction():
@@ -118,20 +123,30 @@ async def submit_proof(report_id: int, worker_id: str, attempt_id: str, photo: b
                 raise status.InvalidTransition(current["status"], "resolved")
             now = await clock.now()
             p = await (await conn.execute(
-                """insert into proofs (report_id, worker_id, attempt_id, photo_url, ai_fixed, ai_reason, created_at)
-                   values (%s, %s, %s, '', %s, %s, %s) returning id""",
+                """insert into proofs (report_id, worker_id, attempt_id, photo_url, ai_fixed, ai_reason,
+                       review, review_note, created_at)
+                   values (%s, %s, %s, '', %s, %s, %s, %s, %s) returning id""",
                 (report_id, worker_id, attempt_id, judgement.fixed if judgement else None,
-                 judgement.reason if judgement else None, now))).fetchone()
+                 judgement.reason if judgement else None,
+                 "pending" if accepted else "returned", returned_note, now))).fetchone()
             ext = {"image/png": "png", "image/webp": "webp"}.get(detect_image_type(photo) or "", "jpg")
             url = storage.save(photo, f"{report_id}-proof-{p['id']}.{ext}")
             await conn.execute("update proofs set photo_url = %s where id = %s", (url, p["id"]))
-            await conn.execute("update reports set photo_after_url = %s where id = %s", (url, report_id))
-            note = (f" AI check: {'looks fixed' if judgement.fixed else 'may not be fixed'} — {judgement.reason}"
-                    if judgement else "")
-            await events.write(conn, report_id, "proof_submitted", "worker",
-                               "The worker sent an after photo for the reporter to review." + note,
-                               {"proof_id": p["id"]})
-            await status.change(conn, report_id, "resolved", "worker")
+            if accepted:
+                await conn.execute("update reports set photo_after_url = %s where id = %s", (url, report_id))
+                note = (f" AI check: looks fixed — {judgement.reason}" if judgement else "")
+                await events.write(conn, report_id, "proof_submitted", "worker",
+                                   "The worker sent an after photo for the reporter to review." + note,
+                                   {"proof_id": p["id"]})
+                await status.change(conn, report_id, "resolved", "worker")
+            else:
+                await events.write(conn, report_id, "proof_submitted", "worker",
+                                   "The worker sent an after photo.", {"proof_id": p["id"]})
+                await events.write(conn, report_id, "review_returned", "agent",
+                                   f"The photo was sent back: {returned_note}",
+                                   {"proof_id": p["id"], "note": returned_note})
+                await conn.execute(
+                    "update reports set claimed_at = %s, due_at = null where id = %s", (now, report_id))
         return await get_job(conn, report_id, worker_id)
 
 
