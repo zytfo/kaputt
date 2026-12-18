@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, ApiError, type SubmitResult } from '../api/client'
 import { getCitizenId } from '../citizen'
+import { photoTime, reportText, type PhotoInfo } from '../../field/metadata'
 import { Camera } from '../../field/Camera'
 import { Deck, Icon, Photo, Sheet, Tool } from '../../field/UI'
 import { team, usePhoto } from '../../field/helpers'
@@ -133,6 +134,7 @@ export default function Report() {
   const [samples, setSamples] = useState<Sample[]>(demoMode ? scenes.slice(0, 3) : [])
   const [index, setIndex] = useState(Number(localStorage.getItem('kaputt.scene') || 0))
   const [photo, setPhoto] = useState<Blob>()
+  const [metadata, setMetadata] = useState<PhotoInfo>()
   const [scene, setScene] = useState<Sample>()
   const fix = useLocationFix()
   const { point, accuracy, finding, problem } = fix
@@ -182,6 +184,7 @@ export default function Report() {
     cancelPreview()
     fix.pick()
     setPhoto(undefined)
+    setMetadata(undefined)
     setScene(undefined)
     setPreview(undefined)
     setNotice('')
@@ -256,10 +259,11 @@ export default function Report() {
     const f = body(photo)
     f.set('lat', String(point.lat))
     f.set('lng', String(point.lng))
-    if (title) f.set('text', title)
+    const note = reportText(title, metadata?.taken)
+    if (note) f.set('text', note)
     try {
       const result: Pick<SubmitResult, 'report' | 'message' | 'emergency'> = demoMode
-        ? await submitDemo(photo, title, point, scene)
+        ? await submitDemo(photo, title, point, scene, note)
         : await api<SubmitResult>('/api/reports', { method: 'POST', body: f })
       if (!result.report) {
         warn(result.message)
@@ -298,11 +302,13 @@ export default function Report() {
             </button>
           }
           onCaptureStart={demoMode ? () => fix.locate() : fix.start}
-          shot={(file, demo) => {
+          shot={(file, demo, info) => {
             const s = demo ? available : undefined
             setPhoto(file)
             setScene(s)
+            setMetadata(info)
             if (s) fix.pick(s)
+            else if (info) fix.pick(info.point ?? (demoMode ? undefined : tabPin()))
             void analyze(file, s)
           }}
         />
@@ -333,18 +339,24 @@ export default function Report() {
   }
   const previous = !!candidate && preview!.choices.length > 1
   const saved = !demoMode && localPinEnabled && point ? tabPin() : undefined
+  const photoPin = metadata?.point && metadata.point === point
   const usingPin = saved && saved.lat === point?.lat && saved.lng === point?.lng
   const location =
     scene?.place ||
     (point
       ? accuracy > 100
         ? 'Check location'
-        : (usingPin ? 'Saved pin · ' : '') + point.lat.toFixed(4) + ', ' + point.lng.toFixed(4)
+        : (photoPin ? 'Photo · ' : usingPin ? 'Saved pin · ' : '') +
+          point.lat.toFixed(4) +
+          ', ' +
+          point.lng.toFixed(4)
       : finding
         ? 'Finding location…'
         : problem
           ? 'Set pin on map'
-          : 'Set location')
+          : metadata
+            ? 'Set photo location'
+            : 'Set location')
   return (
     <>
       <Deck
@@ -412,6 +424,7 @@ export default function Report() {
               <h1>
                 <button onClick={() => open('title')}>{title || 'Add a note'}</button>
               </h1>
+              {metadata?.taken && <small title={metadata.taken}>{photoTime(metadata.taken)}</small>}
               <button className="meta" disabled={!!scene} onClick={() => open('location')}>
                 {!scene && <Icon id="pin" />}
                 {location}

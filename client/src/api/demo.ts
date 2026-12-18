@@ -162,9 +162,12 @@ export async function submitDemo(
   title: string,
   point: { lat: number; lng: number },
   scene?: Sample,
+  note?: string,
 ) {
   const id = Date.now()
-  const report = await transact(id, undefined, await create(id, photo, title, point, scene))
+  const draft = await create(id, photo, title, point, scene)
+  draft.description_raw = note
+  const report = await transact(id, undefined, draft)
   return { report, message: 'Demo · Sent to worker queue' }
 }
 export const demoReport = (id: number) => transact(id)

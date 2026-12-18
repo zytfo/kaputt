@@ -49,7 +49,7 @@ async function run() {
     const spec = await (await r.request.get(base + '/openapi.json')).json()
     assert(spec.paths['/api/worker/reports'])
     await r.goto(base)
-    await upload(r, 0)
+    await r.locator('input[capture]').setInputFiles(path.join(__dirname, '../field/0.jpg'))
     await r.locator('h1 button').tap()
     await r.getByLabel('Issue title').fill('Broken bin')
     await btn(r, 'Save').tap()

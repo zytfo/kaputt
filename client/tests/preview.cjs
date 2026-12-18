@@ -2,6 +2,25 @@
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const path = require('node:path')
+const { readFileSync } = require('node:fs')
+
+// Synthetic EXIF APP1 header. Camera time is 15:06 +01, GPS time is 14:06 UTC.
+// The west longitude checks the sign. No private device metadata in the fixture.
+function taggedPhoto() {
+  const jpeg = readFileSync(path.join(__dirname, '../field/0.jpg'))
+  const exif = Buffer.from(
+    'RXhpZgAATU0AKgAAAAgAAodpAAQAAAABAAAAJoglAAQAAAABAAAAYAAAAAAAApADAAIAAAAUAAAARJARAAIAAAAHAAAAWAAAAAAyMDI1OjAzOjA0IDE1OjA2OjA3ACswMTowMAAAAAYAAQACAAAAAk4AAAAAAgAFAAAAAwAAAK4AAwACAAAAAlcAAAAABAAFAAAAAwAAAMYABwAFAAAAAwAAAN4AHQACAAAACwAAAPYAAAAAAAAAMAAAAAEAAAAMAAAAAQAAAB4AAAABAAAAEAAAAAEAAAAYAAAAAQAAAAAAAAABAAAADgAAAAEAAAAGAAAAAQAAAAcAAAABMjAyNTowMzowNAAA',
+    'base64',
+  )
+  const app1 = Buffer.from([255, 225, 0, 0])
+  app1.writeUInt16BE(exif.length + 2, 2)
+  return {
+    name: 'street.jpg',
+    mimeType: 'image/jpeg',
+    buffer: Buffer.concat([jpeg.subarray(0, 2), app1, exif, jpeg.subarray(2)]),
+  }
+}
+
 const base = process.env.KAPUTT_URL || 'http://localhost:5173'
 const btn = (p, name) => p.getByRole('button', { name, exact: true })
 async function run() {
@@ -55,6 +74,8 @@ async function run() {
     })
     const upload = () =>
       p.locator('input[type=file]').last().setInputFiles(path.join(__dirname, '../field/0.jpg'))
+    const nativeShot = () =>
+      p.locator('input[capture]').setInputFiles(path.join(__dirname, '../field/0.jpg'))
     await p.goto(base)
     await upload()
     await btn(p, 'Broken bench').waitFor()
@@ -72,7 +93,9 @@ async function run() {
     await btn(p, 'Broken bench').tap()
     await p.getByLabel('Issue title').fill('Scattered bottles')
     await btn(p, 'Save').tap()
+    await p.getByText('Set photo location', { exact: false }).waitFor()
     await btn(p, 'Send report').tap()
+    await btn(p, 'Use my location').tap()
     await p.getByText('Location blocked.', { exact: false }).waitFor()
     await context.grantPermissions(['geolocation'])
     await btn(p, 'Use my location').tap()
@@ -112,7 +135,7 @@ async function run() {
         window.failFix = () => fail({ code: 3 })
       }
     })
-    await upload()
+    await nativeShot()
     await btn(p, 'Add a note').waitFor()
     assert.equal(await p.evaluate(() => window.precise), false)
     assert.equal(await p.evaluate(() => window.gpsTimeout), 30000)
@@ -152,15 +175,47 @@ async function run() {
     await upload()
     await savedPin.waitFor()
     assert.equal(await p.evaluate(() => window.calls), 0)
+    await btn(p, 'Retake').tap()
+    await p.locator('input[type=file]').last().setInputFiles(taggedPhoto())
+    await p.getByText('Photo · 48.2083, -16.4000', { exact: false }).waitFor()
+    assert.equal(await p.evaluate(() => window.calls), 0)
+    await btn(p, 'Retake').tap()
+    await upload()
     await savedPin.tap()
     await p.getByLabel('Reuse this pin in this tab').uncheck()
     await btn(p, 'Use location').tap()
     await btn(p, 'Retake').tap()
-    await upload()
+    await nativeShot()
     await p.getByText('48.2200, 16.3100', { exact: false }).waitFor()
     assert.equal(await p.evaluate(() => window.calls), 2)
     assert.equal(previews.length, count)
     assert.equal(reports.length, 1)
+    enabled = true
+    outcome = 'ok'
+    await p.reload()
+    await p.evaluate(() => {
+      window.calls = 0
+      navigator.geolocation.getCurrentPosition = () => {
+        window.calls++
+      }
+    })
+    await p.locator('input[type=file]').last().setInputFiles(taggedPhoto())
+    await btn(p, 'Broken bench').waitFor()
+    await p.getByText('Photo · 48.2083, -16.4000', { exact: false }).waitFor()
+    await p.getByText(/Photo taken .*15:06/).waitFor()
+    assert.equal(await p.evaluate(() => window.calls), 0)
+    assert(!previews.at(-1).includes('Exif\x00'))
+    assert.doesNotMatch(previews.at(-1), /2025:03:04|name="(lat|lng|text)"/)
+    await btn(p, 'Send report').tap()
+    await p.getByText('Filing intercepted').waitFor()
+    assert.match(reports.at(-1), /name="lng"\r\n\r\n-16.4/)
+    assert.match(reports.at(-1), /Photo taken 2025-03-04 15:06:07 \+01:00/)
+    await p.getByText('Photo · 48.2083, -16.4000', { exact: false }).tap()
+    await p.getByLabel('Longitude').fill('16.35')
+    await btn(p, 'Use location').tap()
+    await btn(p, 'Send report').tap()
+    await p.getByText('Filing intercepted').waitFor()
+    assert.match(reports.at(-1), /name="lng"\r\n\r\n16.35/)
     assert.deepEqual(errors, [])
     console.log('Passed preview, retry, retake, explicit send and location checks')
   } finally {

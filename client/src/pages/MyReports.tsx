@@ -1,4 +1,5 @@
 import { demoMode, fieldPath } from '../api/field'
+import { captureNote, photoTime } from '../../field/metadata'
 import { listDemo, demoReport } from '../api/demo'
 import { useState } from 'react'
 import { useParams, useLocation, useNavigate } from 'react-router-dom'
@@ -139,6 +140,7 @@ export default function MyReports() {
     prev = list[index - 1],
     review = () => go(fieldPath('/reports/' + id + '/confirm'))
   const [label, icon] = states[r.status]
+  const taken = detail?.id === r.id && captureNote(detail.description_raw)
   const compare =
     r.status === 'resolved' || (r.status === 'verified' && detail?.id === r.id && detail.photo_after_url)
   return (
@@ -187,7 +189,11 @@ export default function MyReports() {
           <button className="meta" onClick={() => show(true)}>
             {place(r)} · {team(r.department)}
           </button>
-          <small>{time(r.created_at)}</small>
+          {taken && <small title={taken}>{photoTime(taken)}</small>}
+          <small>
+            {taken && 'Filed '}
+            {time(r.created_at)}
+          </small>
         </div>
         <footer>
           {prev ? <Tool icon="left" label="Previous report" action={() => open(prev)} /> : <span />}

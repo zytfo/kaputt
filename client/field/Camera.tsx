@@ -1,6 +1,7 @@
 import { usePhoto } from './helpers'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Deck, Icon, Photo, Tool } from './UI'
+import { readPhotoInfo, type PhotoInfo } from './metadata'
 import { jpeg, fromFile, samplePhoto } from './photos'
 export function Camera({
   shot,
@@ -13,7 +14,7 @@ export function Camera({
   message,
   cycle,
 }: {
-  shot: (data: Blob, demo: boolean) => void
+  shot: (data: Blob, demo: boolean, gallery?: PhotoInfo) => void
   onCaptureStart?: () => void
   top?: ReactNode
   exit: () => void
@@ -77,16 +78,24 @@ export function Camera({
       media?.getTracks().forEach((t) => t.stop())
     }
   }, [live])
-  async function take(file?: File) {
+  async function take(file?: File, gallery = false) {
     if (!file && !live && !demo) {
       input.current?.click()
       return
     }
     if (!file && demo && !scene) return
-    if (file || !demo) onCaptureStart?.()
+    if (!gallery && (file || !demo)) onCaptureStart?.()
     setBusy('Preparing photo')
     try {
-      shot(file ? await fromFile(file) : demo ? scene! : await jpeg(video.current!), !file && demo)
+      if (file) {
+        // Read the original in parallel with canvas conversion. Only the resized
+        // JPEG is shared with the preview service, never the original EXIF.
+        const [photo, metadata] = await Promise.all([
+          fromFile(file),
+          gallery && !after ? readPhotoInfo(file) : undefined,
+        ])
+        shot(photo, false, metadata)
+      } else shot(demo ? scene! : await jpeg(video.current!), demo)
     } catch {
       setError('Try a different photo or use JPEG.')
     } finally {
@@ -102,7 +111,7 @@ export function Camera({
       capture={capture ? 'environment' : undefined}
       onChange={(e) => {
         const f = e.target.files?.[0]
-        if (f) void take(f)
+        if (f) void take(f, !capture)
         e.target.value = ''
       }}
     />
