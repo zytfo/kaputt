@@ -53,3 +53,18 @@ Errors about the `postgis` extension or `spatial_ref_sys` during `pg_restore` ar
 ```bash
 git pull && docker compose -f deploy/compose.yml up -d --build backend
 ```
+
+## CI/CD
+
+Every push to `main` that touches the backend is tested and deployed automatically
+(`.github/workflows/backend.yml`):
+
+1. **Test.** GitHub starts a throwaway Postgres and runs the whole test suite. If any test
+   fails, nothing is deployed.
+2. **Deploy.** GitHub connects to the server over SSH, runs `git pull`, builds a new image
+   and recreates the backend container. The database and photos live in their own volumes
+   and are not touched.
+3. **Check.** GitHub waits until `https://kaputt-api.wildpost.win/api/health` reports the new
+   commit in `version`. If it does not within 2.5 minutes, the run fails.
+
+To deploy by hand: Actions → Backend → Run workflow.
