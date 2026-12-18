@@ -4,7 +4,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from ...models import Classification, VerifyJudgement
+from ...models import Classification, Guesses, VerifyJudgement
 
 RULES = [
     (("bin", "trash", "litter", "garbage", "rubbish"), "waste", "Broken bin"),
@@ -28,6 +28,12 @@ class FakeProvider:
             return {"fixed": fixed, "reason": "Looks fixed." if fixed else "The problem is still visible."}
         if schema is Classification:
             return self._classify(text)
+        if schema is Guesses:  # one choice per matching keyword rule, in rule order
+            if any(w in text for w in NOT_AN_ISSUE):
+                return {"dangerous": False, "choices": []}
+            choices = [{"title": t, "category": c} for words, c, t in RULES if any(w in text for w in words)]
+            return {"dangerous": any(w in text for w in DANGEROUS),
+                    "choices": choices or [{"title": "City issue", "category": "other"}]}
         raise NotImplementedError(f"fake provider has no answer for {schema.__name__}")
 
     def _classify(self, text: str) -> dict[str, Any]:

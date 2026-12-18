@@ -117,7 +117,8 @@ async def test_unknown_provider_400(client, admin_headers):
 
 
 async def test_health_does_not_disclose_providers(client):
-    assert (await client.get("/api/health")).json() == {"ok": True}
+    # only capability flags, never provider names
+    assert set((await client.get("/api/health")).json()) == {"ok", "report_preview"}
 
 
 async def test_providers_visible_to_admin(client, admin_headers):

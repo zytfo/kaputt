@@ -232,3 +232,24 @@ class Classification(BaseModel):
 class VerifyJudgement(BaseModel):
     fixed: bool
     reason: str = Field(max_length=400, description="One sentence explaining the judgement")
+
+
+class Guess(BaseModel):
+    title: str = Field(min_length=1, max_length=80)
+    category: Category
+
+
+class Guesses(BaseModel):
+    """What the vision model sees in a photo before the resident files it."""
+    dangerous: bool
+    choices: list[Guess]
+
+
+class PreviewChoice(BaseModel):
+    title: str
+    department: DepartmentCode
+
+
+class Preview(BaseModel):
+    dangerous: bool
+    choices: list[PreviewChoice]

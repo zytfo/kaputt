@@ -4,6 +4,30 @@
  */
 
 export interface paths {
+    "/api/reports/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read-only guesses for a photo, before the resident files it
+         * @description Up to three distinct visible problems, most likely first, each with the department it
+         *     would go to; an empty list when nothing public is visible. Writes nothing: no report,
+         *     event, subscriber, upload, geocoding or letter. Filing still goes through
+         *     `POST /api/reports` with the original photo and the chosen or edited text.
+         *     Use only when `/api/health` has `report_preview: true`. At most 10 per citizen per minute.
+         */
+        post: operations["previewReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/reports": {
         parameters: {
             query?: never;
@@ -843,6 +867,14 @@ export interface components {
                 note: string | null;
             };
         };
+        Preview: {
+            dangerous: boolean;
+            choices: {
+                /** @example Overflowing bin */
+                title: string;
+                department: components["schemas"]["DepartmentCode"];
+            }[];
+        };
         VoiceStatus: {
             show_and_tell: boolean;
             live_department_calls: boolean;
@@ -1011,6 +1043,84 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    previewReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: uuid */
+                    citizen_id: string;
+                    /** Format: binary */
+                    photo: string;
+                    /** @description Optional resident text */
+                    text?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Guesses */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "dangerous": false,
+                     *       "choices": [
+                     *         {
+                     *           "title": "Overflowing bin",
+                     *           "department": "MA48"
+                     *         },
+                     *         {
+                     *           "title": "Litter on pavement",
+                     *           "department": "MA48"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Preview"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            413: components["responses"]["TooLarge"];
+            /** @description Too many previews */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "detail": "too many previews; wait a minute",
+                     *       "code": "too_many_previews"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description No vision model answered in time */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "detail": "photo preview unavailable",
+                     *       "code": "preview_unavailable"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     listMyReports: {
         parameters: {
             query: {
@@ -2149,6 +2259,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         ok: boolean;
+                        /** @description Capability flag: POST /api/reports/preview is available (a vision model is configured) */
+                        report_preview?: boolean;
                     };
                 };
             };

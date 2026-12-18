@@ -70,6 +70,52 @@ tags:
 
 paths:
   # ───────────────────────────── citizen ─────────────────────────────
+  /api/reports/preview:
+    post:
+      tags: [citizen]
+      operationId: previewReport
+      summary: Read-only guesses for a photo, before the resident files it
+      description: |
+        Up to three distinct visible problems, most likely first, each with the department it
+        would go to; an empty list when nothing public is visible. Writes nothing: no report,
+        event, subscriber, upload, geocoding or letter. Filing still goes through
+        `POST /api/reports` with the original photo and the chosen or edited text.
+        Use only when `/api/health` has `report_preview: true`. At most 10 per citizen per minute.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [citizen_id, photo]
+              properties:
+                citizen_id: { type: string, format: uuid }
+                photo: { type: string, format: binary }
+                text: { type: string, maxLength: 1000, description: Optional resident text }
+      responses:
+        "200":
+          description: Guesses
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Preview" }
+              example:
+                dangerous: false
+                choices: [{ title: Overflowing bin, department: MA48 }, { title: Litter on pavement, department: MA48 }]
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "429":
+          description: Too many previews
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { detail: "too many previews; wait a minute", code: too_many_previews }
+        "503":
+          description: No vision model answered in time
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { detail: "photo preview unavailable", code: preview_unavailable }
+
   /api/reports:
     post:
       tags: [citizen]
@@ -961,6 +1007,9 @@ paths:
                 required: [ok]
                 properties:
                   ok: { type: boolean }
+                  report_preview:
+                    type: boolean
+                    description: "Capability flag: POST /api/reports/preview is available (a vision model is configured)"
 
 components:
   securitySchemes:
@@ -1317,6 +1366,21 @@ components:
               properties:
                 state: { type: string, enum: [none, pending, returned, confirmed] }
                 note: { type: [string, "null"] }
+
+    Preview:
+      type: object
+      required: [dangerous, choices]
+      properties:
+        dangerous: { type: boolean }
+        choices:
+          type: array
+          maxItems: 3
+          items:
+            type: object
+            required: [title, department]
+            properties:
+              title: { type: string, example: Overflowing bin }
+              department: { $ref: "#/components/schemas/DepartmentCode" }
 
     VoiceStatus:
       type: object

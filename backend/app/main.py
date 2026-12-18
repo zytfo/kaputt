@@ -10,7 +10,7 @@ from . import db, errors
 from .errors import ApiError
 from .config import BACKEND_DIR, settings
 from .agent import follow_up
-from .routes import admin, events, reports, voice, worker
+from .routes import admin, events, preview, reports, voice, worker
 from .spa import SpaStaticFiles, dist_dir
 
 
@@ -46,10 +46,12 @@ app.add_middleware(
 
 @app.get("/api/health")
 async def health():
-    return {"ok": True}  # provider details only via the admin-protected /api/admin/providers
+    # provider details only via the admin-protected /api/admin/providers
+    return {"ok": True, "report_preview": preview.available()}
 
 
 app.include_router(admin.router)
+app.include_router(preview.router)  # before reports: /reports/preview vs /reports/{id}
 app.include_router(reports.router)
 app.include_router(events.router)
 app.include_router(voice.router)
