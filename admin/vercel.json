@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "redirects": [{ "source": "/", "destination": "/admin/", "permanent": false }],
+  "rewrites": [
+    { "source": "/admin/(.*\\.[a-zA-Z0-9]+)", "destination": "/$1" },
+    { "source": "/admin/(.*)", "destination": "/index.html" }
+  ]
+}

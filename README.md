@@ -49,3 +49,22 @@ npx @redocly/cli lint ../api/openapi.yaml
 cd backend && uv run uvicorn app.main:app --port 8000   # serves client at / and admin at /admin
 ngrok http 8000 --url=<your-static-domain>.ngrok-free.app
 ```
+
+## Deploy the frontends to Vercel
+
+Two Vercel projects from this repo, one per app:
+
+| Project | Root Directory | URL paths |
+|---|---|---|
+| client | `client` | `/` (reporter), `/worker` |
+| admin | `admin` | `/admin/` (`/` redirects there) |
+
+Framework preset Vite; `vercel.json` in each folder sets the build and the SPA routes.
+`middleware.ts` in each folder forwards `/api/*` and `/uploads/*` to the backend, so the apps
+keep using relative paths. Set `BACKEND_URL` in each project (defaults to the team's ngrok
+domain). The backend itself stays on a laptop behind ngrok.
+
+```bash
+cd client && vercel --prod   # first run: link a new project, Root Directory = client
+cd admin  && vercel --prod   # Root Directory = admin
+```
