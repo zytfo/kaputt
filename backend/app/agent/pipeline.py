@@ -12,6 +12,7 @@ from . import dedupe, geocode, prompts
 from .route import DEPARTMENT_LABEL, department_for, sla
 
 log = logging.getLogger(__name__)
+MAX_PRIORITY = 10  # anonymous duplicates can raise priority only this far
 EMERGENCY = Emergency(
     message="This looks dangerous. If anyone is at risk, call emergency services now.", phone="112")
 
@@ -30,11 +31,17 @@ class ReportIntake:
     address: str | None = None  # known already (voice); otherwise reverse-geocoded
 
 
+def resident_text(text: str | None) -> str:
+    """Wrap untrusted resident text in delimiters the prompt tells the model to treat as data."""
+    clean = (text or "(none)").replace("<resident_text>", "").replace("</resident_text>", "")
+    return f"<resident_text>{clean}</resident_text>"
+
+
 async def _classify(intake: ReportIntake) -> tuple[Classification, str | None]:
     try:
         c = await llm.vision().complete_json(
             system=prompts.CLASSIFY,
-            user=f"Resident's text: {intake.text or '(none)'}",
+            user=resident_text(intake.text),
             images=[intake.photo] if intake.photo else [],
             schema=Classification,
         )
@@ -96,8 +103,9 @@ async def create_report(intake: ReportIntake) -> SubmitResult:
         if dup_id is not None:
             if await _subscribe(conn, dup_id, intake):
                 row = await (await conn.execute(
-                    """update reports set reporter_count = reporter_count + 1, priority = priority + 1,
-                       updated_at = %s where id = %s returning reporter_count""", (now, dup_id))).fetchone()
+                    """update reports set reporter_count = reporter_count + 1,
+                       priority = least(priority + 1, %s), updated_at = %s
+                       where id = %s returning reporter_count""", (MAX_PRIORITY, now, dup_id))).fetchone()
                 n = row["reporter_count"]
                 await events.write(conn, dup_id, "duplicate_merged", "agent",
                                    f"Same issue reported again nearby; {n} residents now, priority raised",

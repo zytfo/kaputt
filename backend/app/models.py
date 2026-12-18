@@ -187,11 +187,11 @@ class Classification(BaseModel):
     is_valid_issue: bool = Field(description="False if the photo/text does not show a public city problem")
     category: Category
     severity: Severity
-    title: str = Field(description="2-5 word title, e.g. 'Broken bin'")
-    description_ai: str = Field(description="One sentence describing the problem")
+    title: str = Field(max_length=80, description="2-5 word title, e.g. 'Broken bin'")
+    description_ai: str = Field(max_length=400, description="One sentence describing the problem")
     is_dangerous: bool = Field(description="True if someone could get hurt (open manhole, downed cable)")
 
 
 class VerifyJudgement(BaseModel):
     fixed: bool
-    reason: str = Field(description="One sentence explaining the judgement")
+    reason: str = Field(max_length=400, description="One sentence explaining the judgement")
