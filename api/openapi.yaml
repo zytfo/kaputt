@@ -533,12 +533,18 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/VoiceRoom" }
         "400": { $ref: "#/components/responses/BadRequest" }
-        "503":
-          description: Voice is not configured (MAZED_API_KEY / LIVEKIT_* missing)
+        "409":
+          description: This resident already has a live call
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
-              example: { detail: "voice is not configured", code: "voice_unavailable" }
+              example: { detail: "you already have a live call; hang up first", code: "voice_session_open" }
+        "503":
+          description: "Voice is not configured (`voice_unavailable`) or all lines are busy (`voice_busy`, at most 5 live calls)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { detail: "all lines are busy; try again in a minute", code: "voice_busy" }
 
   /api/admin/voice/rooms/{room}/token:
     post:

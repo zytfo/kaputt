@@ -1438,7 +1438,22 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
-            /** @description Voice is not configured (MAZED_API_KEY / LIVEKIT_* missing) */
+            /** @description This resident already has a live call */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "detail": "you already have a live call; hang up first",
+                     *       "code": "voice_session_open"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Voice is not configured (`voice_unavailable`) or all lines are busy (`voice_busy`, at most 5 live calls) */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1446,8 +1461,8 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "detail": "voice is not configured",
-                     *       "code": "voice_unavailable"
+                     *       "detail": "all lines are busy; try again in a minute",
+                     *       "code": "voice_busy"
                      *     }
                      */
                     "application/json": components["schemas"]["Error"];

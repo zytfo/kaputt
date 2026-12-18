@@ -23,6 +23,11 @@ os.environ.update(
     CHAIN="fake",
     GEOCODER="fake",
     RUN_SCHEDULER="false",
+    # never reach real voice services from tests, whatever .env holds
+    MAZED_API_KEY="",
+    LIVEKIT_URL="",
+    LIVEKIT_API_KEY="",
+    LIVEKIT_API_SECRET="",
 )
 
 

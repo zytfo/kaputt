@@ -6,7 +6,11 @@ from dataclasses import dataclass
 from .. import db, repo
 from ..agent.pipeline import ReportIntake, create_report
 from ..config import settings
+from ..errors import ApiError
 from . import host, tokens
+
+MAX_SESSIONS = 5           # live Percept sessions at once (Mazed credit and beta concurrency)
+_active: set[str] = set()  # citizen ids with a live session
 
 KEYTERMS = ["Kaputt", "Vienna", "MA 48", "MA 28", "MA 33", "MA 42", "pothole", "street light"]
 INSTRUCTIONS = """You are Kaputt, a friendly assistant that helps Vienna residents report broken
@@ -67,7 +71,10 @@ async def converse(room: str, identity: str, citizen_id: str, lat: float, lng: f
         await percept.start(lk_room)
         return percept
 
-    await host.run(room, expect_identity=identity, wait_for_human_s=60, start=start)
+    try:
+        await host.run(room, expect_identity=identity, wait_for_human_s=60, start=start)
+    finally:
+        _active.discard(citizen_id)
 
 
 def _session(mazed, instructions: str, tools: list, who: str, *, greet: bool):
@@ -80,6 +87,11 @@ def _session(mazed, instructions: str, tools: list, who: str, *, greet: bool):
 
 def open_session(citizen_id: str, lat: float, lng: float) -> dict:
     tokens.require()
+    if citizen_id in _active:
+        raise ApiError(409, "voice_session_open", "you already have a live call; hang up first")
+    if len(_active) >= MAX_SESSIONS:
+        raise ApiError(503, "voice_busy", "all lines are busy; try again in a minute")
+    _active.add(citizen_id)
     room = tokens.new_identity("report")
     identity = tokens.new_identity("resident")
     token = tokens.mint(identity, room, "Resident")
