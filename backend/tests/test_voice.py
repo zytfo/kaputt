@@ -1,0 +1,154 @@
+"""Voice with Mazed Percept-1 over LiveKit: everything except the live room itself."""
+
+import uuid
+
+import jwt
+import pytest
+
+from app import db
+from app.config import settings
+from tests.helpers import new_report
+from tests.test_contract import check
+
+JPEG = b"\xff\xd8\xff" + b"v" * 100
+
+
+@pytest.fixture
+def livekit_on(monkeypatch):
+    monkeypatch.setattr(settings, "livekit_url", "wss://kaputt-test.livekit.cloud")
+    monkeypatch.setattr(settings, "livekit_api_key", "APItestkey")
+    monkeypatch.setattr(settings, "livekit_api_secret", "s" * 40)
+    monkeypatch.setattr(settings, "mazed_api_key", "mzd_test")
+    started = []
+    from app.voice import host
+
+    monkeypatch.setattr(host, "spawn", lambda coro: (started.append(coro), coro.close()))
+    return started
+
+
+@pytest.fixture
+def mazed_voice(monkeypatch, livekit_on):
+    from app import providers
+
+    monkeypatch.setitem(providers._other, "voice", "mazed")
+    return livekit_on
+
+
+def claims(token):
+    return jwt.decode(token, "s" * 40, algorithms=["HS256"], options={"verify_aud": False})
+
+
+async def test_voice_session_needs_livekit(client):
+    r = await client.post("/api/voice/sessions", json={"citizen_id": str(uuid.uuid4()), "lat": 48.2, "lng": 16.3})
+    assert check("POST", "/api/voice/sessions", r, 503)["code"] == "voice_unavailable"
+
+
+async def test_voice_session_gives_a_room_token_and_starts_the_agent(client, livekit_on):
+    cid = str(uuid.uuid4())
+    r = await client.post("/api/voice/sessions", json={"citizen_id": cid, "lat": 48.2, "lng": 16.3})
+    body = check("POST", "/api/voice/sessions", r, 201)
+    assert body["livekit_url"] == "wss://kaputt-test.livekit.cloud" and body["room"].startswith("report-")
+    c = claims(body["token"])
+    assert c["video"]["room"] == body["room"] and c["video"]["roomJoin"] is True
+    assert c["sub"] == body["identity"] and cid not in body["identity"]  # the citizen id stays private
+    assert len(livekit_on) == 1
+
+
+async def test_file_report_tool_uses_the_camera_frame(app, monkeypatch):
+    from app.voice import citizen
+
+    cid = str(uuid.uuid4())
+    ctx = citizen.CitizenCall(citizen_id=cid, lat=48.2167, lng=16.3958, frame=lambda: JPEG)
+    answer = await ctx.file_report("The bin next to the bench is broken")
+    assert "MA 48" in answer
+    async with db.pool.connection() as conn:
+        r = await (await conn.execute("select source, photo_before_url from reports")).fetchone()
+    assert r["source"] == "voice" and r["photo_before_url"].endswith("-before.jpg")
+
+
+async def test_file_report_without_camera_uses_words_only(app):
+    from app.voice import citizen
+
+    ctx = citizen.CitizenCall(citizen_id=str(uuid.uuid4()), lat=48.2, lng=16.3, frame=lambda: None)
+    assert "Sent to" in await ctx.file_report("Street light is out on my corner")
+
+
+async def test_check_my_reports_tool(app):
+    from app.voice import citizen
+
+    cid = str(uuid.uuid4())
+    await new_report("broken bin", citizen_id=cid)
+    ctx = citizen.CitizenCall(citizen_id=cid, lat=48.2, lng=16.3, frame=lambda: None)
+    answer = await ctx.check_my_reports()
+    assert "broken bin" in answer.lower() and "routed" in answer
+
+
+async def test_mazed_call_opens_a_room_and_waits_for_the_department(client, admin_headers, mazed_voice):
+    livekit_on = mazed_voice
+    rid = await new_report("pothole")  # road: reminder then call within one +7
+    ev = (await client.post("/api/admin/clock/advance", json={"days": 7}, headers=admin_headers)).json()["events"]
+    started = next(e for e in ev if e["type"] == "call_started")
+    room = started["payload"]["room"]
+    assert room.startswith(f"call-{rid}-") and len(livekit_on) == 1
+    assert "call_finished" not in [e["type"] for e in ev]  # the department answers live
+    # the follow-up loop must not dial again while this call is open
+    again = (await client.post("/api/admin/clock/advance", json={"days": 0 + 1}, headers=admin_headers)).json()
+    assert "call_started" not in [e["type"] for e in again["events"]]
+
+
+async def test_department_joins_with_an_admin_token(client, admin_headers, mazed_voice):
+    await new_report("pothole")
+    ev = (await client.post("/api/admin/clock/advance", json={"days": 7}, headers=admin_headers)).json()["events"]
+    room = next(e for e in ev if e["type"] == "call_started")["payload"]["room"]
+    assert (await client.post(f"/api/admin/voice/rooms/{room}/token")).status_code == 401
+    assert (await client.post("/api/admin/voice/rooms/call-1-nope/token", headers=admin_headers)).status_code == 404
+    r = await client.post(f"/api/admin/voice/rooms/{room}/token", headers=admin_headers)
+    assert claims(check("POST", "/api/admin/voice/rooms/{room}/token", r, 200)["token"])["video"]["room"] == room
+
+
+async def test_record_outcome_tool_closes_the_call(app):
+    from app.adapters import voice
+    from app.voice import department
+
+    rid = await new_report("pothole")
+    call_id, room = await voice.open_call(rid)
+    call = department.DepartmentCall(report_id=rid, call_id=call_id, room=room)
+    answer = await call.record_outcome("A crew will come on Thursday", days_until_fix=2)
+    assert "thank" in answer.lower()
+    async with db.pool.connection() as conn:
+        c = await (await conn.execute("select * from calls where id = %s", (call_id,))).fetchone()
+        r = await (await conn.execute("select status from reports where id = %s", (rid,))).fetchone()
+        types = [e["type"] for e in await (await conn.execute(
+            "select type from report_events where report_id = %s order by id", (rid,))).fetchall()]
+    assert c["outcome"] == "A crew will come on Thursday" and c["promised_date"] is not None
+    assert r["status"] == "in_progress" and types[-1] == "call_finished"
+
+
+async def test_unanswered_call_is_retried_later(app):
+    from app.adapters import voice
+    from app.voice import department
+
+    rid = await new_report("pothole")
+    call_id, room = await voice.open_call(rid)
+    await department.DepartmentCall(report_id=rid, call_id=call_id, room=room).no_answer()
+    async with db.pool.connection() as conn:
+        r = await (await conn.execute("select status, due_at from reports where id = %s", (rid,))).fetchone()
+        c = await (await conn.execute("select outcome from calls where id = %s", (call_id,))).fetchone()
+        last = await (await conn.execute(
+            "select type, message from report_events where report_id = %s order by id desc limit 1", (rid,))).fetchone()
+    assert r["status"] == "routed" and r["due_at"] is not None and c["outcome"] == "No answer"
+    assert last["type"] == "call_finished" and "no answer" in last["message"].lower()
+
+
+async def test_providers_offer_mazed_when_configured(client, admin_headers, livekit_on):
+    body = (await client.get("/api/admin/providers", headers=admin_headers)).json()
+    assert "mazed" in body["voice"]["available"]
+    r = await client.patch("/api/admin/providers", json={"voice": "mazed"}, headers=admin_headers)
+    assert r.json()["voice"]["active"] == "mazed"
+    await client.patch("/api/admin/providers", json={"voice": "fake"}, headers=admin_headers)
+
+
+async def test_voice_test_page_only_in_demo_mode(client, monkeypatch):
+    assert (await client.get("/voice-test")).status_code == 200
+    monkeypatch.setattr(settings, "demo_mode", False)
+    assert (await client.get("/voice-test")).status_code == 404

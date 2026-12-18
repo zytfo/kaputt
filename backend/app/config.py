@@ -35,6 +35,12 @@ class Settings(BaseSettings):
     openai_model: str = ""
 
     voice_tool_secret: str = ""  # required for voice tools (phase 2)
+    # Voice: Mazed Percept-1 joins LiveKit rooms (https://percept.mazed.ai)
+    mazed_api_key: str = ""
+    mazed_voice: str = "sophie"     # "sophie" or "derek"
+    livekit_url: str = ""           # wss://<project>.livekit.cloud
+    livekit_api_key: str = ""
+    livekit_api_secret: str = ""
 
     uploads_dir: Path = BACKEND_DIR / "uploads"
     max_photo_bytes: int = 10 * 1024 * 1024

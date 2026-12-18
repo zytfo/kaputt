@@ -2,14 +2,15 @@ import asyncio
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from . import db, errors
 from .errors import ApiError
-from .config import settings
+from .config import BACKEND_DIR, settings
 from .agent import follow_up
-from .routes import admin, events, reports
+from .routes import admin, events, reports, voice
 from .spa import SpaStaticFiles, dist_dir
 
 
@@ -26,6 +27,9 @@ async def lifespan(_: FastAPI):
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
+        from .voice import host as voice_host
+
+        await voice_host.stop_all()
         await events.broadcaster.stop()
         await db.pool.close()
 
@@ -48,6 +52,15 @@ async def health():
 app.include_router(admin.router)
 app.include_router(reports.router)
 app.include_router(events.router)
+app.include_router(voice.router)
+
+
+@app.get("/voice-test", include_in_schema=False)
+async def voice_test_page():
+    """Developer page for trying Percept-1 live; only in demo mode."""
+    if not settings.demo_mode:
+        raise ApiError(404, "not_found", "not found")
+    return FileResponse(BACKEND_DIR / "app" / "static" / "voice-test.html")
 
 
 @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)

@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kaputt voice test</title>
+<style>
+  body { font: 15px/1.45 system-ui, sans-serif; margin: 0; padding: 16px; max-width: 760px; color: #1d1d1f; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.hint { color: #666; margin: 0 0 14px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+  button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid #bbb; background: #fff; cursor: pointer; }
+  button.primary { background: #0a6cff; color: #fff; border-color: #0a6cff; }
+  input { font: inherit; padding: 7px 9px; border: 1px solid #bbb; border-radius: 8px; min-width: 260px; }
+  video { width: 100%; max-height: 340px; background: #111; border-radius: 10px; }
+  #log { background: #f5f5f7; border-radius: 10px; padding: 10px 12px; min-height: 120px; white-space: pre-wrap; }
+  .k { color: #0a6cff; font-weight: 600; } .c { color: #1a7f37; font-weight: 600; } .s { color: #888; }
+  #calls li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<h1>Kaputt voice test</h1>
+<p class="hint">Developer page for Mazed Percept-1 over LiveKit (English only). Served only in DEMO_MODE.</p>
+
+<div class="row">
+  <button class="primary" id="resident">Show &amp; tell (resident)</button>
+  <button id="hangup" disabled>Hang up</button>
+</div>
+
+<details>
+  <summary>Department phone</summary>
+  <div class="row"><input id="admintoken" placeholder="Admin token" type="password"></div>
+  <ul id="calls"><li class="s">Open calls appear here (set VOICE to mazed, then press +7 days).</li></ul>
+</details>
+
+<video id="me" autoplay muted playsinline></video>
+<div id="audio"></div>
+<h3>Conversation</h3>
+<div id="log"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.js"></script>
+<script>
+const L = window.LivekitClient;
+const log = (who, text, cls) => {
+  const el = document.getElementById("log");
+  el.innerHTML += `<span class="${cls}">${who}</span> ${text.replace(/</g, "&lt;")}\n`;
+  el.scrollTop = el.scrollHeight;
+};
+let room = null;
+
+function citizenId() {
+  let id = localStorage.getItem("kaputt.citizen_id");
+  if (!id) { id = crypto.randomUUID(); localStorage.setItem("kaputt.citizen_id", id); }
+  return id;
+}
+
+function position() {
+  return new Promise(resolve => {
+    if (!navigator.geolocation) return resolve({ lat: 48.2167, lng: 16.3958 });
+    navigator.geolocation.getCurrentPosition(
+      p => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
+      () => resolve({ lat: 48.2167, lng: 16.3958 }), { timeout: 4000 });
+  });
+}
+
+async function join(info, withCamera) {
+  room = new L.Room({ adaptiveStream: true });
+  room.on(L.RoomEvent.TrackSubscribed, track => {
+    if (track.kind === "audio") document.getElementById("audio").appendChild(track.attach());
+  });
+  room.on(L.RoomEvent.ParticipantConnected, p => log("•", `${p.name || p.identity} joined`, "s"));
+  room.on(L.RoomEvent.ParticipantDisconnected, p => log("•", `${p.name || p.identity} left`, "s"));
+  room.on(L.RoomEvent.Disconnected, () => { log("•", "call ended", "s"); document.getElementById("hangup").disabled = true; });
+  room.registerTextStreamHandler("lk.transcription", async (reader, who) => {
+    const text = (await reader.readAll()).trim();
+    const final = (reader.info.attributes || {})["lk.transcription_final"];
+    if (!text || final === "false") return;
+    const agent = who.identity.startsWith("percept-1-");
+    log(agent ? "Kaputt:" : "You:", text, agent ? "k" : "c");
+  });
+  await room.connect(info.livekit_url, info.token);
+  await room.localParticipant.setMicrophoneEnabled(true);
+  if (withCamera) {
+    await room.localParticipant.setCameraEnabled(true, { facingMode: "environment" });
+    const pub = room.localParticipant.getTrackPublication(L.Track.Source.Camera);
+    if (pub && pub.track) pub.track.attach(document.getElementById("me"));
+  }
+  document.getElementById("hangup").disabled = false;
+  log("•", `joined ${info.room}; waiting for Kaputt…`, "s");
+}
+
+document.getElementById("resident").onclick = async () => {
+  const pos = await position();
+  const r = await fetch("/api/voice/sessions", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ citizen_id: citizenId(), ...pos }) });
+  const body = await r.json();
+  if (!r.ok) return log("error:", `${body.code}: ${body.detail}`, "s");
+  await join(body, true);
+};
+
+document.getElementById("hangup").onclick = () => room && room.disconnect();
+
+// Department phone: watch the event stream for call_started and answer it.
+const es = new EventSource("/api/events/stream");
+es.addEventListener("report_event", e => {
+  const ev = JSON.parse(e.data);
+  if (ev.type === "call_started" && ev.payload && ev.payload.room) {
+    const li = document.createElement("li");
+    li.innerHTML = `${ev.message} <button>Answer</button>`;
+    li.querySelector("button").onclick = async () => {
+      const token = document.getElementById("admintoken").value;
+      const r = await fetch(`/api/admin/voice/rooms/${ev.payload.room}/token`,
+                            { method: "POST", headers: { "X-Admin-Token": token } });
+      const body = await r.json();
+      if (!r.ok) return log("error:", `${body.code}: ${body.detail}`, "s");
+      li.remove();
+      await join(body, false);
+    };
+    const list = document.getElementById("calls");
+    if (list.firstElementChild && list.firstElementChild.classList.contains("s")) list.innerHTML = "";
+    list.appendChild(li);
+  }
+});
+</script>
+</body>
+</html>

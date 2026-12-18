@@ -282,6 +282,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/voice/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Show & tell — start a live video call where Percept-1 sees and hears the resident
+         * @description Returns a LiveKit room and a token for the resident. Join with the camera and microphone on.
+         *     Percept-1 (English only) greets the resident, looks at the camera, asks at most one question
+         *     and files the report itself (a camera frame becomes the before photo). The report then shows
+         *     up in "My reports" and the event stream like any other (source `voice`).
+         */
+        post: operations["startVoiceSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/voice/rooms/{room}/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Department phone — join an open call from Kaputt
+         * @description When the voice provider is `mazed`, a follow-up call is a LiveKit room. The event
+         *     `call_started` carries it in `payload.room` (and `payload.call_id`). The admin app shows
+         *     "Incoming call", joins with this token (microphone on), and Percept-1 briefs the department
+         *     and asks when they will fix it. The answer arrives as `call_finished` and on the report's
+         *     `calls`. Unanswered for 2 minutes: `call_finished` with outcome "No answer", retried later.
+         */
+        post: operations["answerDepartmentCall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/voice/tools/create-report": {
         parameters: {
             query?: never;
@@ -291,7 +338,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Citizen called in; the voice agent collected the details and files the report */
+        /**
+         * Citizen called in; the voice agent collected the details and files the report
+         * @deprecated
+         */
         post: operations["voiceCreateReport"];
         delete?: never;
         options?: never;
@@ -308,7 +358,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Caller asks "what happened with my report?" */
+        /**
+         * Caller asks "what happened with my report?"
+         * @deprecated
+         */
         post: operations["voiceReportStatus"];
         delete?: never;
         options?: never;
@@ -325,7 +378,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** At the start of an outbound follow-up call, the voice agent fetches what to say */
+        /**
+         * At the start of an outbound follow-up call, the voice agent fetches what to say
+         * @deprecated
+         */
         post: operations["voiceOutboundContext"];
         delete?: never;
         options?: never;
@@ -342,7 +398,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** End of an outbound follow-up call; record what the department said */
+        /**
+         * End of an outbound follow-up call; record what the department said
+         * @deprecated
+         */
         post: operations["voiceLogOutcome"];
         delete?: never;
         options?: never;
@@ -359,7 +418,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Raw platform events (call started/ended, transcript). Shape is platform-specific; stored as-is. */
+        /**
+         * Raw platform events (call started/ended, transcript). Shape is platform-specific; stored as-is.
+         * @deprecated
+         */
         post: operations["voiceWebhook"];
         delete?: never;
         options?: never;
@@ -610,6 +672,19 @@ export interface components {
             llm_text: components["schemas"]["ProviderSlot"];
             voice: components["schemas"]["ProviderSlot"];
             chain: components["schemas"]["ProviderSlot"];
+        };
+        VoiceRoom: {
+            /** @example report-3f2a9c1b */
+            room: string;
+            /**
+             * @description Your participant identity in the room
+             * @example resident-9b1c2d3e
+             */
+            identity: string;
+            /** @description LiveKit access token (JWT), valid for 1 hour */
+            token: string;
+            /** @example wss://kaputt.livekit.cloud */
+            livekit_url: string;
         };
         OutboundCallContext: {
             /** @example 1042 */
@@ -1333,6 +1408,84 @@ export interface operations {
             };
             401: components["responses"]["AdminUnauthorized"];
             403: components["responses"]["DemoModeOff"];
+        };
+    };
+    startVoiceSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    citizen_id: string;
+                    lat: number;
+                    lng: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Room ready; Percept-1 joins within a few seconds of the resident */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceRoom"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            /** @description Voice is not configured (MAZED_API_KEY / LIVEKIT_* missing) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "detail": "voice is not configured",
+                     *       "code": "voice_unavailable"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    answerDepartmentCall: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                room: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Token for the department */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceRoom"];
+                };
+            };
+            401: components["responses"]["AdminUnauthorized"];
+            404: components["responses"]["NotFound"];
+            /** @description Voice is not configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     voiceCreateReport: {

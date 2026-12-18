@@ -34,7 +34,11 @@ tags:
   - name: admin
     description: Used by admin/ (department + operator tabs)
   - name: voice
-    description: Called by the voice platform (Mazed agent actions), not by our frontends
+    description: |
+      Live voice and video with Mazed Percept-1 over LiveKit. The frontends get a LiveKit
+      token here and join the room with any LiveKit client (livekit-client / @livekit/components-react);
+      the backend hosts Percept-1 in that room. The /api/voice/tools/* paths are deprecated:
+      Percept-1 runs our tools in-process, so nothing calls them.
   - name: shared
 
 paths:
@@ -501,8 +505,75 @@ paths:
   # These are "actions" (tools) that the voice agent configured on the Mazed
   # platform calls over HTTPS. They are platform-neutral on purpose: any voice
   # platform that can call an HTTP tool can use them. Auth: X-Kaputt-Secret header.
+  /api/voice/sessions:
+    post:
+      tags: [voice]
+      operationId: startVoiceSession
+      summary: Show & tell — start a live video call where Percept-1 sees and hears the resident
+      description: |
+        Returns a LiveKit room and a token for the resident. Join with the camera and microphone on.
+        Percept-1 (English only) greets the resident, looks at the camera, asks at most one question
+        and files the report itself (a camera frame becomes the before photo). The report then shows
+        up in "My reports" and the event stream like any other (source `voice`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [citizen_id, lat, lng]
+              properties:
+                citizen_id: { type: string, format: uuid }
+                lat: { type: number, minimum: -90, maximum: 90 }
+                lng: { type: number, minimum: -180, maximum: 180 }
+      responses:
+        "201":
+          description: Room ready; Percept-1 joins within a few seconds of the resident
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VoiceRoom" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "503":
+          description: Voice is not configured (MAZED_API_KEY / LIVEKIT_* missing)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { detail: "voice is not configured", code: "voice_unavailable" }
+
+  /api/admin/voice/rooms/{room}/token:
+    post:
+      tags: [admin, voice]
+      operationId: answerDepartmentCall
+      security: [{ AdminToken: [] }]
+      summary: Department phone — join an open call from Kaputt
+      description: |
+        When the voice provider is `mazed`, a follow-up call is a LiveKit room. The event
+        `call_started` carries it in `payload.room` (and `payload.call_id`). The admin app shows
+        "Incoming call", joins with this token (microphone on), and Percept-1 briefs the department
+        and asks when they will fix it. The answer arrives as `call_finished` and on the report's
+        `calls`. Unanswered for 2 minutes: `call_finished` with outcome "No answer", retried later.
+      parameters:
+        - name: room
+          in: path
+          required: true
+          schema: { type: string, example: call-12-3f2a9c1b }
+      responses:
+        "200":
+          description: Token for the department
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VoiceRoom" }
+        "401": { $ref: "#/components/responses/AdminUnauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503":
+          description: Voice is not configured
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
   /api/voice/tools/create-report:
     post:
+      deprecated: true
       tags: [voice]
       operationId: voiceCreateReport
       summary: Citizen called in; the voice agent collected the details and files the report
@@ -538,6 +609,7 @@ paths:
 
   /api/voice/tools/report-status:
     post:
+      deprecated: true
       tags: [voice]
       operationId: voiceReportStatus
       summary: Caller asks "what happened with my report?"
@@ -568,6 +640,7 @@ paths:
 
   /api/voice/tools/outbound-context:
     post:
+      deprecated: true
       tags: [voice]
       operationId: voiceOutboundContext
       summary: At the start of an outbound follow-up call, the voice agent fetches what to say
@@ -592,6 +665,7 @@ paths:
 
   /api/voice/tools/log-call-outcome:
     post:
+      deprecated: true
       tags: [voice]
       operationId: voiceLogOutcome
       summary: End of an outbound follow-up call; record what the department said
@@ -623,6 +697,7 @@ paths:
 
   /api/voice/webhook:
     post:
+      deprecated: true
       tags: [voice]
       operationId: voiceWebhook
       summary: Raw platform events (call started/ended, transcript). Shape is platform-specific; stored as-is.
@@ -987,6 +1062,15 @@ components:
         llm_text: { $ref: "#/components/schemas/ProviderSlot" }
         voice: { $ref: "#/components/schemas/ProviderSlot" }
         chain: { $ref: "#/components/schemas/ProviderSlot" }
+
+    VoiceRoom:
+      type: object
+      required: [room, identity, token, livekit_url]
+      properties:
+        room: { type: string, example: report-3f2a9c1b }
+        identity: { type: string, description: "Your participant identity in the room", example: resident-9b1c2d3e }
+        token: { type: string, description: "LiveKit access token (JWT), valid for 1 hour" }
+        livekit_url: { type: string, example: "wss://kaputt.livekit.cloud" }
 
     OutboundCallContext:
       type: object

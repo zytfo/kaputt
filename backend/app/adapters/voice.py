@@ -47,5 +47,40 @@ class FakeVoice:
         return call_id
 
 
+async def open_call(report_id: int) -> tuple[int, str]:
+    """Create the call row and its LiveKit room; the department joins it from the admin app."""
+    from ..voice import tokens
+
+    room = f"call-{report_id}-{uuid.uuid4().hex[:8]}"
+    async with db.pool.connection() as conn:
+        now = await clock.now()
+        async with conn.transaction():
+            row = await (await conn.execute(
+                """insert into calls (report_id, direction, external_call_id, created_at)
+                   values (%s, 'outbound', %s, %s) returning id""", (report_id, room, now))).fetchone()
+            r = await (await conn.execute(
+                # no follow-up while the call is open; the call's result sets the next due date
+                "update reports set due_at = null where id = %s returning department", (report_id,))).fetchone()
+            dept = "the operator" if r["department"] in (None, "OPERATOR") else r["department"].replace("MA", "MA ")
+            await events.write(conn, report_id, "call_started", "agent", f"Calling {dept} about report {report_id}",
+                               {"call_id": row["id"], "room": room})
+    return row["id"], room
+
+
+class MazedVoice:
+    """A live call: Percept-1 talks to whoever answers in the admin app's department phone."""
+
+    name = "mazed"
+
+    async def start_outbound_call(self, to: str | None, report_id: int) -> str:
+        from ..voice import department, host
+
+        call_id, room = await open_call(report_id)
+        host.spawn(department.converse(report_id, call_id, room))
+        return room
+
+
 def get_voice() -> Voice:
-    return FakeVoice()
+    from .. import providers
+
+    return MazedVoice() if providers.active("voice") == "mazed" else FakeVoice()
