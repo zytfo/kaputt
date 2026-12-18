@@ -513,6 +513,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/voice/sessions/{room}/receipt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check what the agent filed in this resident call
+         * @description Poll only if the session advertises receipt_available. Results stay on the single
+         *     call host for 15 minutes after hang-up. A missing receipt is inconclusive.
+         *     Only an ended call with no attempts proves that filing never started.
+         */
+        get: operations["voiceReceipt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/voice/calls": {
         parameters: {
             query?: never;
@@ -1019,9 +1041,26 @@ export interface components {
             /** Format: date-time */
             started_at: string;
         };
+        VoiceReceipt: {
+            /** @description Room closed. In-flight filing may still complete. */
+            ended: boolean;
+            attempts: {
+                /** @enum {string} */
+                outcome: "filing" | "created" | "merged" | "not_an_issue" | "unknown";
+                report_id: number | null;
+                title: string | null;
+                message: string;
+                emergency: {
+                    message: string;
+                    phone: string;
+                } | null;
+            }[];
+        };
         VoiceRoom: {
             /** @example report-3f2a9c1b */
             room: string;
+            /** @description The client can retrieve a resident voice receipt. */
+            receipt_available?: boolean;
             /**
              * @description Your participant identity in the room
              * @example resident-9b1c2d3e
@@ -2206,6 +2245,31 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    voiceReceipt: {
+        parameters: {
+            query: {
+                citizen_id: string;
+            };
+            header?: never;
+            path: {
+                room: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The resident's filing attempts in this call, in start order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceReceipt"];
+                };
+            };
+            404: components["responses"]["NotFound"];
         };
     };
     openCalls: {

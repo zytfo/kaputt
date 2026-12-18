@@ -1,13 +1,14 @@
 from datetime import datetime
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from pydantic import UUID4, BaseModel, Field
 
 from .. import db
 from ..auth import require_admin
 from ..config import settings
 from ..errors import ApiError
-from ..voice import citizen, tokens
+from ..models import VoiceReceipt
+from ..voice import citizen, receipts, tokens
 
 router = APIRouter(prefix="/api")
 
@@ -23,12 +24,20 @@ class VoiceRoom(BaseModel):
     identity: str
     token: str
     livekit_url: str
+    receipt_available: bool = False
 
 
 @router.post("/voice/sessions", status_code=201, response_model=VoiceRoom)
 async def start_voice_session(body: VoiceSessionIn):
     """Show & tell: the resident joins a LiveKit room where Percept-1 sees and hears them."""
     return citizen.open_session(str(body.citizen_id), body.lat, body.lng)
+
+
+@router.get("/voice/sessions/{room}/receipt", response_model=VoiceReceipt)
+async def voice_receipt(room: str, citizen_id: UUID4, response: Response):
+    """Only results for this resident and room, even after LiveKit disconnects."""
+    response.headers["Cache-Control"] = "private, no-store"
+    return receipts.get(room, str(citizen_id))
 
 
 @router.post("/admin/voice/rooms/{room}/token", response_model=VoiceRoom, dependencies=[Depends(require_admin)])

@@ -854,6 +854,26 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
               example: { detail: "all lines are busy; try again in a minute", code: "voice_busy" }
 
+  /api/voice/sessions/{room}/receipt:
+    get:
+      tags: [voice]
+      operationId: voiceReceipt
+      summary: Check what the agent filed in this resident call
+      description: |
+        Poll only if the session advertises receipt_available. Results stay on the single
+        call host for 15 minutes after hang-up. A missing receipt is inconclusive.
+        Only an ended call with no attempts proves that filing never started.
+      parameters:
+        - { name: room, in: path, required: true, schema: { type: string } }
+        - { name: citizen_id, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: The resident's filing attempts in this call, in start order
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VoiceReceipt" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /api/admin/voice/calls:
     get:
       tags: [admin, voice]
@@ -1538,11 +1558,34 @@ components:
         title: { type: string, example: Pothole }
         started_at: { type: string, format: date-time }
 
+    VoiceReceipt:
+      type: object
+      required: [ended, attempts]
+      properties:
+        ended: { type: boolean, description: Room closed. In-flight filing may still complete. }
+        attempts:
+          type: array
+          items:
+            type: object
+            required: [outcome, report_id, title, message, emergency]
+            properties:
+              outcome: { type: string, enum: [filing, created, merged, not_an_issue, unknown] }
+              report_id: { type: [integer, "null"] }
+              title: { type: [string, "null"] }
+              message: { type: string }
+              emergency:
+                type: [object, "null"]
+                required: [message, phone]
+                properties:
+                  message: { type: string }
+                  phone: { type: string }
+
     VoiceRoom:
       type: object
       required: [room, identity, token, livekit_url]
       properties:
         room: { type: string, example: report-3f2a9c1b }
+        receipt_available: { type: boolean, description: The client can retrieve a resident voice receipt. }
         identity: { type: string, description: "Your participant identity in the room", example: resident-9b1c2d3e }
         token: { type: string, description: "LiveKit access token (JWT), valid for 1 hour" }
         livekit_url: { type: string, example: "wss://kaputt.livekit.cloud" }

@@ -31,6 +31,7 @@ async function run() {
     const click = (name) => p.getByRole('button', { name, exact: true }).click()
     const errors = [],
       sessions = []
+    let receipt
     let busy = true,
       filed = false
     const row = {
@@ -54,8 +55,19 @@ async function run() {
         if (busy) return r.fulfill({ status: 503, json: { code: 'voice_busy', detail: 'busy' } })
         return r.fulfill({
           status: 201,
-          json: { livekit_url: 'wss://example.invalid', token: 'test' },
+          json: {
+            livekit_url: 'wss://example.invalid',
+            token: 'test',
+            room: 'report-test',
+            receipt_available: !!receipt,
+          },
         })
+      }
+      if (url.pathname === '/api/voice/sessions/report-test/receipt') {
+        assert.equal(url.searchParams.get('citizen_id'), sessions.at(-1).citizen_id)
+        return receipt === 'lost'
+          ? r.fulfill({ status: 404, json: { code: 'not_found' } })
+          : json(receipt)
       }
       if (
         url.pathname === '/api/reports' &&
@@ -79,6 +91,7 @@ async function run() {
         window.tracks = []
         function makeTestRoom(){
         const room=new Room()
+        window.agentEnd=()=>room.emit(RoomEvent.ParticipantDisconnected, {identity:'percept-1-test'})
         const register = room.registerTextStreamHandler
         room.registerTextStreamHandler = function(topic, cb) {
           window.caption = cb
@@ -174,6 +187,7 @@ async function run() {
       await p.evaluate(() => window.tracks.every(([t]) => t.readyState === 'ended')),
       true,
     )
+    await click('Close')
     await p.evaluate(() => {
       window.requests = []
       window.rejectDevice = 'camera'
@@ -207,6 +221,65 @@ async function run() {
       await p.evaluate(() => window.tracks.every(([t]) => t.readyState === 'ended')),
       true,
     )
+    // The existing album already contains #76. Only the room receipt can
+    // distinguish a match to it from a conversation that filed nothing.
+    const talk = async () => {
+      await p.goto(base)
+      await click('Talk to agent')
+      await click('Start call')
+      await p.getByText(/What is broken/).waitFor()
+    }
+    receipt = { ended: false, attempts: [] }
+    await talk()
+    await p.getByText('No report filed yet').waitFor()
+    receipt = { ended: true, attempts: [] }
+    await p.evaluate(() => window.agentEnd())
+    await p.getByText('Call ended').waitFor()
+    await p.getByText('No report filed', { exact: true }).waitFor()
+    assert.equal(await p.getByText(/View report #/).count(), 0)
+    await click('Close')
+
+    receipt = 'lost'
+    await talk()
+    await click('End call')
+    await p.getByText(/Couldn’t verify/).waitFor()
+    const result = {
+      outcome: 'merged',
+      report_id: 76,
+      title: row.title,
+      message: 'You already reported this.',
+      emergency: null,
+    }
+    receipt = { ended: true, attempts: [result] }
+    await click('Check again')
+    await p.getByText(/Existing report #76/).waitFor()
+    await click('View report #76')
+    await p.getByText(result.message).waitFor()
+
+    receipt = { ended: false, attempts: [{ outcome: 'filing' }] }
+    await talk()
+    await p.getByText('Filing report…').waitFor()
+    await click('End call')
+    await p.getByText('Call ended').waitFor()
+    assert.equal(
+      await p.evaluate(() => window.tracks.every(([t]) => t.readyState === 'ended')),
+      true,
+    )
+    receipt = {
+      ended: true,
+      attempts: [
+        {
+          ...result,
+          outcome: 'created',
+          message: 'Sent to City Gardens.',
+          emergency: { phone: '112', message: 'Call emergency services if at risk.' },
+        },
+      ],
+    }
+    await p.getByText(/Report filed #76/).waitFor()
+    await p.getByText('Sent to City Gardens.').waitFor()
+    assert.equal(await p.getByRole('link', { name: 'Call 112' }).getAttribute('href'), 'tel:112')
+    if (process.env.SHOTS) await p.screenshot({ path: process.env.SHOTS + '/voice-receipt.png' })
     assert.deepEqual(errors, [])
     console.log(
       'Voice passed: microphone and camera permissions, consent, busy, retry, live camera, captions, hangup, photo track, pin, album',

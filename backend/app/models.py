@@ -118,6 +118,19 @@ class Emergency(BaseModel):
     phone: str
 
 
+class VoiceAttempt(BaseModel):
+    outcome: Literal["filing", "created", "merged", "not_an_issue", "unknown"] = "filing"
+    report_id: int | None = None
+    title: str | None = None
+    message: str = ""
+    emergency: Emergency | None = None
+
+
+class VoiceReceipt(BaseModel):
+    ended: bool = False
+    attempts: list[VoiceAttempt] = Field(default_factory=list)
+
+
 class SubmitResult(BaseModel):
     outcome: Literal["created", "merged", "not_an_issue"]
     message: str

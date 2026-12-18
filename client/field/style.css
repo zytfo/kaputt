@@ -814,3 +814,56 @@ header {
     display: none;
   }
 }
+
+.voiceCall .callSummary {
+  top: calc(var(--top) + 60px);
+  align-content: center;
+  align-content: safe center;
+  overflow: auto;
+  touch-action: pan-y;
+}
+.voiceCall .caption .callReceipt {
+  display: grid;
+  gap: 12px;
+  max-width: 32rem;
+  padding: 14px 18px;
+  background: #101114e6;
+  border-radius: 16px;
+  text-shadow: none;
+  overflow-wrap: anywhere;
+}
+.voiceCall .caption:not(.callSummary) .callReceipt {
+  max-height: 28dvh;
+  overflow: auto;
+  touch-action: pan-y;
+}
+.callReceipt strong {
+  font-size: 18px;
+  letter-spacing: -0.02em;
+}
+.callReceipt svg {
+  vertical-align: middle;
+}
+.callReceipt button {
+  margin-top: 8px;
+}
+.callReceipt [role='alert'] {
+  font-weight: 650;
+}
+.callReceipt a {
+  text-decoration: underline;
+}
+.callSummary .callReceipt strong {
+  display: block;
+  font-size: clamp(24px, 6vw, 32px);
+  letter-spacing: -0.035em;
+}
+.callSummary .callReceipt strong svg {
+  display: block;
+  width: 52px;
+  height: 52px;
+  margin: 0 auto 10px;
+}
+.callSummary .callReceipt [role='alert'] {
+  margin-bottom: 12px;
+}

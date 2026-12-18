@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Room, RoomEvent, Track } from 'livekit-client'
+import { CallReceipt } from './CallReceipt'
 import { Icon, Sheet } from '../../field/UI'
 import { photoTime } from '../../field/metadata'
 import { api, ApiError, type ReportSummary, type Schemas } from '../api/client'
@@ -104,6 +105,7 @@ export default function VoiceCall({
   const [error, setError] = useState('')
   const [caption, setCaption] = useState('')
   const [blocked, setBlocked] = useState(false)
+  const [receiptPath, setReceiptPath] = useState('')
   const [report, setReport] = useState<ReportSummary>()
   const canStart = point && accuracy <= 100
   useEffect(() => {
@@ -120,9 +122,11 @@ export default function VoiceCall({
     }
   }, [])
 
+  const ended = phase === 'Call ended'
   function end() {
     active.current?.abort()
     if (report) go('/reports/' + report.id, { replace: true })
+    else if (!ended && (receiptPath || phase === 'Kaputt · Live')) setPhase('Call ended')
     else close()
   }
 
@@ -133,6 +137,8 @@ export default function VoiceCall({
     const { signal } = controller
     setPhase('Starting microphone…')
     setError('')
+    setReport(undefined)
+    setReceiptPath('')
     setCaption('')
     setBlocked(false)
     const room = new Room()
@@ -180,8 +186,8 @@ export default function VoiceCall({
       camera.srcObject = new MediaStream(media.getVideoTracks())
       for (const track of media.getTracks()) track.addEventListener('ended', lost, { signal })
 
-      // A room token is not a filing receipt. Only show newly subscribed reports
-      // from this citizen's album, including merges into an older report.
+      // Older backends only expose the album. An added item is a navigation
+      // hint, never a definitive receipt for this room.
       timeout = window.setTimeout(lost, 45000)
       const before = await list().catch(() => undefined)
       signal.throwIfAborted()
@@ -222,6 +228,14 @@ export default function VoiceCall({
       setPhase('Waiting for agent…')
       await room.connect(session.livekit_url, session.token)
       if (signal.aborted) return void room.disconnect()
+      if (session.receipt_available) {
+        setReceiptPath(
+          '/api/voice/sessions/' +
+            encodeURIComponent(session.room) +
+            '/receipt?citizen_id=' +
+            citizen_id,
+        )
+      }
       room.on(RoomEvent.Disconnected, lost)
       await Promise.all(
         media.getTracks().map((track) =>
@@ -230,7 +244,7 @@ export default function VoiceCall({
           }),
         ),
       )
-      if (before && !signal.aborted) void refresh()
+      if (!session.receipt_available && before && !signal.aborted) void refresh()
     } catch (e) {
       if (signal.aborted) return
       controller.abort()
@@ -238,7 +252,6 @@ export default function VoiceCall({
       setError(failure(e, input))
     }
   }
-  const ended = phase === 'Call ended'
   return (
     <main className="deck voiceCall">
       <video ref={video} className="photo" autoPlay playsInline muted />
@@ -272,8 +285,8 @@ export default function VoiceCall({
               {phase}
             </span>
           </header>
-          <div className="caption">
-            {caption && (
+          <div className={ended ? 'caption callSummary' : 'caption'}>
+            {caption && !ended && (
               <p className="note" aria-live="polite">
                 {caption}
               </p>
@@ -291,10 +304,13 @@ export default function VoiceCall({
                 Enable sound
               </button>
             )}
-            {report && (
-              <p role="status">
-                <Icon id="check" /> In My reports · {report.title}
-              </p>
+            {receiptPath && <CallReceipt path={receiptPath} ended={ended} />}
+            {ended && !receiptPath && !report && (
+              <strong>Filing unconfirmed. Check My reports.</strong>
+            )}
+            {report && <p role="status">New in My reports · {report.title}</p>}
+            {(ended || phase === 'Kaputt · Live') && (
+              <small>Kaputt does not contact emergency services.</small>
             )}
             {ended && !report && (
               <button className="pill" onClick={() => go('/reports')}>
