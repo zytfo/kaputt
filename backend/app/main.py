@@ -50,7 +50,7 @@ app.add_middleware(
 @app.get("/api/health")
 async def health():
     # provider details only via the admin-protected /api/admin/providers
-    return {"ok": True, "report_preview": preview.available()}
+    return {"ok": True, "report_preview": preview.available(), "version": settings.git_sha}
 
 
 app.include_router(admin.router)

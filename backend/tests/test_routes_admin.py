@@ -118,7 +118,15 @@ async def test_unknown_provider_400(client, admin_headers):
 
 async def test_health_does_not_disclose_providers(client):
     # only capability flags, never provider names
-    assert set((await client.get("/api/health")).json()) == {"ok", "report_preview"}
+    assert set((await client.get("/api/health")).json()) == {"ok", "report_preview", "version"}
+
+
+async def test_health_names_the_deployed_commit(client, monkeypatch):
+    """The deploy waits for this to equal the commit it built, so a stale container is caught."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "git_sha", "e391f89abc")
+    assert (await client.get("/api/health")).json()["version"] == "e391f89abc"
 
 
 async def test_providers_visible_to_admin(client, admin_headers):

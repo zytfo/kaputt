@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     chain: str = "fake"
     geocoder: str = "nominatim"  # nominatim | fake
     run_scheduler: bool = True
+    git_sha: str = "dev"  # the commit the image was built from (Docker build arg GIT_SHA)
     fuji_rpc_url: str = "https://api.avax-test.network/ext/bc/C/rpc"
     fuji_chain_id: int = 43113
     fuji_private_key: str = ""        # agent wallet, testnet only

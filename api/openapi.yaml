@@ -1120,6 +1120,9 @@ paths:
                   report_preview:
                     type: boolean
                     description: "Capability flag: POST /api/reports/preview is available (a vision model is configured)"
+                  version:
+                    type: string
+                    description: The commit the running backend was built from (`dev` when run from source)
 
 components:
   securitySchemes:

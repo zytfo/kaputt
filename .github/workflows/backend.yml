@@ -63,12 +63,14 @@ jobs:
         run: |
           ssh -i ~/.ssh/id_deploy "$USER@$HOST" \
             "set -e; cd $DIR; git pull -q --ff-only origin main; cd deploy; \
-             PROXY_NETWORK=$NET docker compose -f compose.yml -f compose.proxy.yml up -d --build backend; \
+             export GIT_SHA=\$(git rev-parse HEAD) PROXY_NETWORK=$NET; \
+             docker compose -f compose.yml -f compose.proxy.yml up -d --build backend; \
              docker image prune -f >/dev/null"
-      - name: Health check
+      - name: Health check (the new commit is the one running)
         run: |
           for i in $(seq 1 30); do
-            if curl -fsS https://kaputt-api.wildpost.win/api/health; then exit 0; fi
-            sleep 5
+            v=$(curl -fsS https://kaputt-api.wildpost.win/api/health | python3 -c "import sys,json; print(json.load(sys.stdin).get('version',''))" || true)
+            if [ "$v" = "$GITHUB_SHA" ]; then echo "running $v"; exit 0; fi
+            echo "running '$v', waiting for $GITHUB_SHA"; sleep 5
           done
-          echo "backend did not come up"; exit 1
+          echo "the new backend did not come up"; exit 1

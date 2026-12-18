@@ -21,6 +21,8 @@ services:
     build:
       context: ..
       dockerfile: backend/Dockerfile
+      args:
+        GIT_SHA: ${GIT_SHA:-dev}
     restart: unless-stopped
     env_file: backend.env              # DATABASE_URL points at db:5432
     depends_on:

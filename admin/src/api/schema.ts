@@ -195,10 +195,14 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Send an after photo (in_progress → resolved); the reporter reviews it
+         * Send an after photo; a matching photo goes to the reporter, a rejected one stays open
          * @description Assignee only. `attempt_id` makes retries safe: the same id returns the same proof.
          *     The vision model adds an advisory `ai_check` (null when no model is available).
-         *     Emits `proof_submitted`, then `status_changed` and `verify_requested`.
+         *     When the check is missing or says the photo shows the fix, the report becomes `resolved`
+         *     and the reporter reviews it. Emits `proof_submitted`, then `status_changed` and `verify_requested`.
+         *     When the check says the photo does not show the fix, the report stays `in_progress` with the
+         *     same worker, that proof is `returned` with the model's reason, and `photo_after_url` is left
+         *     unchanged. Emits `proof_submitted` and `review_returned`. The worker sends another photo.
          */
         post: operations["submitProof"];
         delete?: never;
@@ -507,6 +511,28 @@ export interface paths {
          *     up in "My reports" and the event stream like any other (source `voice`).
          */
         post: operations["startVoiceSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/voice/sessions/{room}/receipt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check what the agent filed in this resident call
+         * @description Poll only if the session advertises receipt_available. Results stay on the single
+         *     call host for 15 minutes after hang-up. A missing receipt is inconclusive.
+         *     Only an ended call with no attempts proves that filing never started.
+         */
+        get: operations["voiceReceipt"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1019,9 +1045,26 @@ export interface components {
             /** Format: date-time */
             started_at: string;
         };
+        VoiceReceipt: {
+            /** @description Room closed. In-flight filing may still complete. */
+            ended: boolean;
+            attempts: {
+                /** @enum {string} */
+                outcome: "filing" | "created" | "merged" | "not_an_issue" | "unknown";
+                report_id: number | null;
+                title: string | null;
+                message: string;
+                emergency: {
+                    message: string;
+                    phone: string;
+                } | null;
+            }[];
+        };
         VoiceRoom: {
             /** @example report-3f2a9c1b */
             room: string;
+            /** @description The client can retrieve a resident voice receipt. */
+            receipt_available?: boolean;
             /**
              * @description Your participant identity in the room
              * @example resident-9b1c2d3e
@@ -2208,6 +2251,31 @@ export interface operations {
             };
         };
     };
+    voiceReceipt: {
+        parameters: {
+            query: {
+                citizen_id: string;
+            };
+            header?: never;
+            path: {
+                room: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The resident's filing attempts in this call, in start order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceReceipt"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
     openCalls: {
         parameters: {
             query?: never;
@@ -2493,6 +2561,8 @@ export interface operations {
                         ok: boolean;
                         /** @description Capability flag: POST /api/reports/preview is available (a vision model is configured) */
                         report_preview?: boolean;
+                        /** @description The commit the running backend was built from (`dev` when run from source) */
+                        version?: string;
                     };
                 };
             };

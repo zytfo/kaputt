@@ -195,10 +195,14 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Send an after photo (in_progress → resolved); the reporter reviews it
+         * Send an after photo; a matching photo goes to the reporter, a rejected one stays open
          * @description Assignee only. `attempt_id` makes retries safe: the same id returns the same proof.
          *     The vision model adds an advisory `ai_check` (null when no model is available).
-         *     Emits `proof_submitted`, then `status_changed` and `verify_requested`.
+         *     When the check is missing or says the photo shows the fix, the report becomes `resolved`
+         *     and the reporter reviews it. Emits `proof_submitted`, then `status_changed` and `verify_requested`.
+         *     When the check says the photo does not show the fix, the report stays `in_progress` with the
+         *     same worker, that proof is `returned` with the model's reason, and `photo_after_url` is left
+         *     unchanged. Emits `proof_submitted` and `review_returned`. The worker sends another photo.
          */
         post: operations["submitProof"];
         delete?: never;
@@ -2557,6 +2561,8 @@ export interface operations {
                         ok: boolean;
                         /** @description Capability flag: POST /api/reports/preview is available (a vision model is configured) */
                         report_preview?: boolean;
+                        /** @description The commit the running backend was built from (`dev` when run from source) */
+                        version?: string;
                     };
                 };
             };

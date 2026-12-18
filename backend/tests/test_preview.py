@@ -25,7 +25,7 @@ def form(text=None, citizen=None):
 
 async def test_health_advertises_preview(client):
     body = check("GET", "/api/health", await client.get("/api/health"), 200)
-    assert body == {"ok": True, "report_preview": True}
+    assert body["ok"] is True and body["report_preview"] is True
 
 
 async def test_preview_guesses_and_writes_nothing(client):

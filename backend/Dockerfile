@@ -12,7 +12,8 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY backend/ ./
 COPY chain/KaputtRegistry.json /srv/chain/KaputtRegistry.json
 
-ENV UPLOADS_DIR=/data/uploads RUN_SCHEDULER=true
+ARG GIT_SHA=dev
+ENV UPLOADS_DIR=/data/uploads RUN_SCHEDULER=true GIT_SHA=$GIT_SHA
 VOLUME /data
 EXPOSE 8000
 # One worker: the follow-up scheduler and the chain anchor run inside the app process.
