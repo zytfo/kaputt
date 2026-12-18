@@ -27,3 +27,9 @@ docs/superpowers/
 
 deploy/backend.env
 deploy/db.env
+
+# data moved between machines (deploy/README.md, step 2)
+*.dump
+/uploads.tgz
+/uploads/
+deploy/.env
