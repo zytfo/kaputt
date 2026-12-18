@@ -194,3 +194,15 @@ async def test_claim_with_pending_proof_is_not_released(client, admin_headers):
     await proof(client, rid, me)  # resolved, waiting for the reporter
     ev = (await client.post("/api/admin/clock/advance", json={"days": 3}, headers=admin_headers)).json()["events"]
     assert [e for e in ev if e["report_id"] == rid] == []
+
+
+# Security review: an unreviewed proof must not block the job forever
+async def test_unreviewed_proof_reopens_the_verify_fallback(client, admin_headers):
+    rid = await new_report("broken bin")
+    me = W()
+    await claim(client, rid, me)
+    await proof(client, rid, me)
+    await client.post("/api/admin/clock/advance", json={"days": 3}, headers=admin_headers)
+    r = await client.post(f"/api/reports/{rid}/verify", data={"citizen_id": str(uuid.uuid4()), "note": "fixed"},
+                          files={"photo": ("a.jpg", JPEG, "image/jpeg")})
+    assert r.status_code == 200 and r.json()["report"]["status"] == "verified"

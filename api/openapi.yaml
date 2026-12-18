@@ -305,7 +305,7 @@ paths:
         Anyone subscribed to the report may review (merged duplicates included); the first
         decision wins. `proof_id` must be the current pending proof. `/verify` stays the path
         for a resident's own after photo when no worker is involved; on a worker's job it
-        answers 409 `use_review`.
+        answers 409 `use_review`, until the worker's photo has waited 2 days without a review.
       parameters:
         - $ref: "#/components/parameters/ReportId"
       requestBody:

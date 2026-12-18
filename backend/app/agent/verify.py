@@ -1,5 +1,7 @@
 """Confirm a fix by comparing the before photo with a resident's after photo."""
 
+from datetime import timedelta
+
 from .. import clock, db, events, repo, storage
 from ..adapters import llm
 from ..config import settings
@@ -8,6 +10,14 @@ from ..images import detect_image_type
 from ..models import VerifyJudgement, VerifyResult
 from . import prompts, status
 from .pipeline import resident_text
+
+
+REVIEW_TTL = timedelta(days=2)  # after this an unreviewed worker proof no longer blocks /verify
+
+
+async def _review_overdue(report) -> bool:
+    pending = [p for p in report.proofs if p.review == "pending"]
+    return bool(pending) and pending[-1].created_at <= await clock.now() - REVIEW_TTL
 
 
 async def verify_fix(report_id: int, citizen_id: str, photo: bytes, note: str | None = None) -> VerifyResult:
@@ -20,7 +30,8 @@ async def verify_fix(report_id: int, citizen_id: str, photo: bytes, note: str | 
         report = await repo.get_detail(conn, report_id)
     if report.status not in ("resolved", "in_progress"):
         raise status.InvalidTransition(report.status, "verified")
-    if report.assignee == "worker":  # a worker's job is closed only by the reporter's review
+    if report.assignee == "worker" and not await _review_overdue(report):
+        # a worker's job is closed by the reporter's review, unless nobody reviewed it in time
         raise ApiError(409, "use_review", "a worker holds this job; review the worker's photo instead")
 
     before = None
