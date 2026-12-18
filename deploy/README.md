@@ -29,7 +29,7 @@ moves the report id sequence past every id already filed.
 ```bash
 git clone https://github.com/zytfo/kaputt && cd kaputt
 cp deploy/backend.env.example deploy/backend.env   # fill in the secrets
-API_DOMAIN=kaputt-api.wildpost.win docker compose -f deploy/compose.yml up -d --build
+docker compose -f deploy/compose.yml up -d --build
 docker compose -f deploy/compose.yml logs -f backend
 ```
 
@@ -42,8 +42,11 @@ docker compose -f deploy/compose.yml logs -f backend
 
 ## 3. DNS and the frontends
 
+- nginx on the host: copy `deploy/nginx.conf` to `sites-available`, enable it, then
+  `certbot --nginx -d kaputt-api.wildpost.win`. It keeps the live feed (SSE) unbuffered and
+  allows 15 MB photos.
 - Cloudflare: an `A` record `kaputt-api` → the server IP, **DNS only** (grey cloud), so
-  Caddy can get its certificate. Ports 80 and 443 open.
+  certbot can get its certificate.
 - Vercel, both projects: `BACKEND_URL=https://kaputt-api.wildpost.win`, then redeploy
   (Actions → Deploy to Vercel → Run workflow).
 - Stop the laptop backend first: two backends on the same chain wallet would send the
@@ -52,7 +55,7 @@ docker compose -f deploy/compose.yml logs -f backend
 ## Updating
 
 ```bash
-git pull && API_DOMAIN=kaputt-api.wildpost.win docker compose -f deploy/compose.yml up -d --build
+git pull && docker compose -f deploy/compose.yml up -d --build
 ```
 
 Run one backend container only: the follow-up scheduler and the chain anchor run inside it.
