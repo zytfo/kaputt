@@ -244,3 +244,43 @@ async def test_check_my_reports_tells_what_happens_next(app):
     assert "could not take it: private property" in answer
     assert "a city worker is on it" in answer.lower()
     assert "days ago" in answer or "today" in answer
+
+
+async def test_call_ends_when_the_agent_hangs_up():
+    import asyncio
+
+    from app.voice import host
+
+    ended = asyncio.Event()
+    never = asyncio.get_running_loop().create_future()
+    asyncio.get_running_loop().call_later(0.05, ended.set)
+    assert await host.wait_for_end(never, ended, timeout=2, goodbye_s=0.01) == "hung_up"
+
+
+async def test_call_ends_on_timeout_and_when_closed():
+    import asyncio
+
+    from app.voice import host
+
+    never = asyncio.get_running_loop().create_future()
+    assert await host.wait_for_end(never, asyncio.Event(), timeout=0.05, goodbye_s=0) == "timeout"
+    closed = asyncio.get_running_loop().create_future()
+    closed.set_result(None)
+    assert await host.wait_for_end(closed, asyncio.Event(), timeout=1, goodbye_s=0) == "closed"
+
+
+async def test_both_agents_can_end_the_call(app):
+    import asyncio
+
+    from app.voice import citizen, department
+
+    ended = asyncio.Event()
+    c = citizen.CitizenCall(citizen_id=str(uuid.uuid4()), lat=48.2, lng=16.3, frame=lambda: None, ended=ended)
+    assert "end_call" in [t.__name__ for t in [c.file_report, c.check_my_reports, c.end_call]]
+    await c.end_call()
+    assert ended.is_set()
+    d = department.DepartmentCall(report_id=1, call_id=1, room="r", ended=asyncio.Event())
+    await d.end_call()
+    assert d.ended.is_set()
+    assert "end_call" in citizen.INSTRUCTIONS and "end_call" in department.instructions_for.__doc__ + \
+        department.ENDING

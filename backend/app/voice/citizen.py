@@ -1,5 +1,6 @@
 """A resident shows Kaputt the problem on camera and talks; Percept files the report."""
 
+import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -24,6 +25,7 @@ The resident's camera is on; look at what they show you.
 - If they ask about earlier reports or when something will be fixed, call check_my_reports and
   tell them what it says, including any promised date. Never guess a date it does not give.
 - If someone could get hurt, tell them to call 112 first.
+- When they have nothing else (or say goodbye), say a short goodbye, then call end_call.
 Speak English."""
 
 
@@ -33,6 +35,13 @@ class CitizenCall:
     lat: float
     lng: float
     frame: Callable[[], bytes | None]
+    ended: asyncio.Event | None = None
+
+    async def end_call(self) -> str:
+        """Hang up. Call this after you have said goodbye, when the resident has nothing else."""
+        if self.ended is not None:
+            self.ended.set()
+        return "The call will end after your goodbye."
 
     async def file_report(self, description: str) -> str:
         """File a report about the problem the resident is showing.
@@ -90,14 +99,15 @@ def _describe(r, now) -> str:
 def tools_for(call: CitizenCall) -> list:
     from livekit.agents import llm
 
-    return [llm.function_tool(call.file_report), llm.function_tool(call.check_my_reports)]
+    return [llm.function_tool(call.file_report), llm.function_tool(call.check_my_reports),
+            llm.function_tool(call.end_call)]
 
 
 async def converse(room: str, identity: str, citizen_id: str, lat: float, lng: float) -> None:
     from livekit.plugins import mazed
 
-    async def start(lk_room, who, frames):
-        call = CitizenCall(citizen_id=citizen_id, lat=lat, lng=lng, frame=frames.jpeg)
+    async def start(lk_room, who, frames, ended):
+        call = CitizenCall(citizen_id=citizen_id, lat=lat, lng=lng, frame=frames.jpeg, ended=ended)
         percept = _session(mazed, INSTRUCTIONS, tools_for(call), who, greet=True)
         await percept.start(lk_room)
         return percept

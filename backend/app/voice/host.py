@@ -12,6 +12,7 @@ from . import tokens
 
 log = logging.getLogger(__name__)
 MAX_SESSION_S = 15 * 60
+GOODBYE_S = 3.0  # let the agent's last sentence play out before the room closes
 _tasks: set[asyncio.Task] = set()
 
 
@@ -60,6 +61,24 @@ class LatestFrame:
             self._task.cancel()
 
 
+async def wait_for_end(closed: Awaitable, ended: asyncio.Event, *, timeout: float = MAX_SESSION_S,
+                       goodbye_s: float = GOODBYE_S) -> str:
+    """Until Percept closes, the agent hangs up (end_call) or the person leaves, or the time limit."""
+    closed_t = asyncio.ensure_future(closed)
+    ended_t = asyncio.ensure_future(ended.wait())
+    try:
+        done, _ = await asyncio.wait({closed_t, ended_t}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        ended_t.cancel()
+    if not done:
+        return "timeout"
+    if closed_t in done:
+        return "closed"
+    closed_t.cancel()
+    await asyncio.sleep(goodbye_s)
+    return "hung_up"
+
+
 def _is_human(p: rtc.RemoteParticipant) -> bool:
     return p.kind != rtc.ParticipantKind.PARTICIPANT_KIND_AGENT and not p.identity.startswith("percept-1-")
 
@@ -69,19 +88,21 @@ async def run(
     *,
     expect_identity: str | None,
     wait_for_human_s: float,
-    start: Callable[[rtc.Room, str, LatestFrame], Awaitable[object]],
+    start: Callable[[rtc.Room, str, LatestFrame, asyncio.Event], Awaitable[object]],
     on_no_human: Callable[[], Awaitable[None]] | None = None,
     on_end: Callable[[list[str]], Awaitable[None]] | None = None,
 ) -> None:
     """Join as the host, wait for the human, run Percept until someone leaves.
 
-    `start(room, human_identity, frames)` creates and starts the PerceptSession and returns it.
+    `start(room, human_identity, frames, ended)` creates and starts the PerceptSession and
+    returns it; setting `ended` (the agent's end_call tool) closes the call after a goodbye.
     """
     room = rtc.Room()
     frames = LatestFrame()
     transcript: list[str] = []
     human: asyncio.Future[str] = asyncio.get_running_loop().create_future()
     percept = None
+    ended = asyncio.Event()  # the agent hung up, or the person left
 
     def wanted(p: rtc.RemoteParticipant) -> bool:
         return _is_human(p) and (expect_identity is None or p.identity == expect_identity)
@@ -102,7 +123,12 @@ async def run(
                 transcript.append(f"{speaker}: {text}")
         asyncio.ensure_future(read())
 
+    def on_left(p: rtc.RemoteParticipant) -> None:
+        if human.done() and p.identity == human.result():
+            ended.set()
+
     room.on("participant_connected", on_joined)
+    room.on("participant_disconnected", on_left)
     room.on("track_subscribed", on_track)
     room.register_text_stream_handler("lk.transcription", on_transcript)
     try:
@@ -116,10 +142,11 @@ async def run(
             if on_no_human:
                 await on_no_human()
             return
-        percept = await start(room, who, frames)
-        await asyncio.wait_for(percept.wait_closed(), MAX_SESSION_S)
+        percept = await start(room, who, frames, ended)
+        how = await wait_for_end(percept.wait_closed(), ended)
+        log.info("voice session %s ended: %s", room_name, how)
     except asyncio.TimeoutError:
-        log.info("voice session %s reached its time limit", room_name)
+        log.info("voice session %s: nobody joined in time", room_name)
     except Exception as e:
         log.warning("voice session %s failed: %s", room_name, e)
         if percept is None and on_no_human:
