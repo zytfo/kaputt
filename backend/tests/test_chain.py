@@ -196,3 +196,23 @@ async def test_public_stats_endpoint(client, admin_headers):
     assert body["network"] == "fake" and body["events"] >= 3
     ma28 = next(r for r in body["departments"] if r["department"] == "MA28")
     assert ma28["fixed"] >= 1 and ma28["avg_days_to_fix"] is not None and ma28["name"]
+
+
+async def test_seed_shows_realistic_days_to_fix(client, admin_headers):
+    await client.post("/api/admin/reset", headers=admin_headers)
+    await anchor.run_once()
+    rows = (await client.get("/api/chain/departments")).json()["departments"]
+    fixed = [r for r in rows if r["fixed"]]
+    assert fixed and all(r["avg_days_to_fix"] >= 1 for r in fixed)
+
+
+async def test_trigger_uses_the_change_time(client, admin_headers):
+    rid = await new_report("pothole")
+    await client.post("/api/admin/clock/advance", json={"days": 5}, headers=admin_headers)
+    await client.post(f"/api/admin/reports/{rid}/status", json={"status": "resolved"}, headers=admin_headers)
+    await anchor.run_once()
+    from app.adapters.chain import FakeChain
+    from app.agent import chain_stats
+
+    evs = [e for e in await FakeChain().read_events() if e["id"] == rid]
+    assert chain_stats.compute(evs, now=0)[0]["avg_days_to_fix"] == 5.0

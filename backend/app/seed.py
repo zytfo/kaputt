@@ -51,12 +51,21 @@ async def load(conn: AsyncConnection) -> None:
                    due_at, letter_de)
                values (%s, %s, %s, %s, ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography, %s, %s, %s,
                    'app', %s, %s, %s, %s, %s, %s) returning id""",
-            (status, category, dept, severity, lng, lat, address, f"{title} at {address}.", title,
+            ("routed", category, dept, severity, lng, lat, address, f"{title} at {address}.", title,
              reporters, reporters - 1, created, created,
              None if status in ("resolved", "verified", "rejected") else now + timedelta(days=rng.randint(1, 5)),
              f"Sehr geehrte Damen und Herren,\n\nan der Adresse {address}: {title}.\n\nMit freundlichen Grüßen\nKaputt"),
         )).fetchone()
         rid = row["id"]
+        # walk the report through its history, so its record (and the chain) has real dates
+        fixed_after = max(1, days_ago - rng.randint(0, 3))
+        steps = {"in_progress": [("in_progress", 1)],
+                 "resolved": [("in_progress", 1), ("resolved", fixed_after)],
+                 "verified": [("in_progress", 1), ("resolved", fixed_after), ("verified", fixed_after)],
+                 "rejected": [("rejected", 1)]}.get(status, [])
+        for step, after in steps:
+            await conn.execute("update reports set status = %s, updated_at = %s where id = %s",
+                               (step, min(created + timedelta(days=after), now), rid))
         for _ in range(reporters):
             await conn.execute("insert into report_subscribers (report_id, citizen_id) values (%s, %s)",
                                (rid, str(uuid.uuid4())))
@@ -66,4 +75,4 @@ async def load(conn: AsyncConnection) -> None:
         if status in ("resolved", "verified"):
             await events.write(conn, rid, "status_changed", "department", "Department marked the report resolved",
                                {"from": "routed", "to": "resolved",
-                                "resolved_after_days": max(1, days_ago - rng.randint(0, 3))})
+                                "resolved_after_days": fixed_after})

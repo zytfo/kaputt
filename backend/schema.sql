@@ -136,11 +136,12 @@ create index if not exists chain_jobs_report_idx on chain_jobs (report_id, id);
 create or replace function kaputt_chain_enqueue() returns trigger language plpgsql as $$
 begin
   if tg_op = 'INSERT' then
-    insert into chain_jobs (report_id, kind, status, at) values (new.id, 'file', new.status,
-      now() + make_interval(days => coalesce((select offset_days from app_clock where id = 1), 0)));
+    insert into chain_jobs (report_id, kind, status, at) values (new.id, 'file', new.status, new.created_at);
   elsif new.status is distinct from old.status then
+    -- the time of the change: updated_at when the update set it, else the app clock now
     insert into chain_jobs (report_id, kind, status, at) values (new.id, 'status', new.status,
-      now() + make_interval(days => coalesce((select offset_days from app_clock where id = 1), 0)));
+      case when new.updated_at is distinct from old.updated_at then new.updated_at
+           else now() + make_interval(days => coalesce((select offset_days from app_clock where id = 1), 0)) end);
   end if;
   return new;
 end $$;
