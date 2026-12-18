@@ -135,6 +135,7 @@ paths:
           required: true
           schema: { type: string, format: uuid }
       responses:
+        "400": { $ref: "#/components/responses/BadRequest" }
         "200":
           description: OK
           content:
@@ -151,6 +152,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/ReportId"
       responses:
+        "400": { $ref: "#/components/responses/BadRequest" }
         "200":
           description: OK
           content:
@@ -180,6 +182,7 @@ paths:
                 photo: { type: string, format: binary }
                 note: { type: string, maxLength: 500, description: "Optional, e.g. 'still broken'" }
       responses:
+        "400": { $ref: "#/components/responses/BadRequest" }
         "200":
           description: Verification finished
           content:
@@ -217,6 +220,7 @@ paths:
           style: form
           explode: true
       responses:
+        "400": { $ref: "#/components/responses/BadRequest" }
         "200":
           description: OK
           content:
@@ -245,6 +249,7 @@ paths:
           in: query
           schema: { type: integer, default: 100, maximum: 500 }
       responses:
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/AdminUnauthorized" }
         "200":
           description: OK
@@ -285,6 +290,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ReportDetail" }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
@@ -306,6 +312,7 @@ paths:
               properties:
                 department: { $ref: "#/components/schemas/DepartmentCode" }
       responses:
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/AdminUnauthorized" }
         "200":
           description: Routed
@@ -353,6 +360,7 @@ paths:
               properties:
                 phone: { type: [string, "null"], example: "+436601111111" }
       responses:
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/AdminUnauthorized" }
         "200":
           description: Updated
@@ -371,6 +379,7 @@ paths:
           in: query
           schema: { type: integer, default: 50, maximum: 500 }
       responses:
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/AdminUnauthorized" }
         "200":
           description: OK, newest first
@@ -424,6 +433,7 @@ paths:
               properties:
                 days: { type: integer, minimum: 1, maximum: 60, example: 7 }
       responses:
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/AdminUnauthorized" }
         "200":
           description: Clock advanced; `events` are what the agent did as a result
@@ -649,6 +659,7 @@ paths:
           description: Only events for reports this citizen is subscribed to
           schema: { type: string, format: uuid }
       responses:
+        "400": { $ref: "#/components/responses/BadRequest" }
         "200":
           description: Stream
           content:

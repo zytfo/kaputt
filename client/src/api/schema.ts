@@ -767,6 +767,7 @@ export interface operations {
                     "application/json": components["schemas"]["ReportSummary"][];
                 };
             };
+            400: components["responses"]["BadRequest"];
         };
     };
     createReport: {
@@ -840,6 +841,7 @@ export interface operations {
                     "application/json": components["schemas"]["ReportDetail"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             404: components["responses"]["NotFound"];
         };
     };
@@ -954,6 +956,7 @@ export interface operations {
                     "application/json": components["schemas"]["VerifyResult"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             /** @description The photo could not be checked right now (no LLM available); nothing changed */
@@ -995,6 +998,7 @@ export interface operations {
                     "application/json": components["schemas"]["MapPoint"][];
                 };
             };
+            400: components["responses"]["BadRequest"];
         };
     };
     adminListReports: {
@@ -1019,6 +1023,7 @@ export interface operations {
                     "application/json": components["schemas"]["ReportSummary"][];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["AdminUnauthorized"];
         };
     };
@@ -1051,6 +1056,7 @@ export interface operations {
                     "application/json": components["schemas"]["ReportDetail"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["AdminUnauthorized"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
@@ -1082,6 +1088,7 @@ export interface operations {
                     "application/json": components["schemas"]["ReportDetail"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["AdminUnauthorized"];
             404: components["responses"]["NotFound"];
         };
@@ -1150,6 +1157,7 @@ export interface operations {
                     "application/json": components["schemas"]["Department"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["AdminUnauthorized"];
         };
     };
@@ -1173,6 +1181,7 @@ export interface operations {
                     "application/json": components["schemas"]["ReportEvent"][];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["AdminUnauthorized"];
         };
     };
@@ -1246,6 +1255,7 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["AdminUnauthorized"];
         };
     };
@@ -1519,6 +1529,7 @@ export interface operations {
                     "text/event-stream": string;
                 };
             };
+            400: components["responses"]["BadRequest"];
             /** @description Too many live connections; retry shortly */
             503: {
                 headers: {
