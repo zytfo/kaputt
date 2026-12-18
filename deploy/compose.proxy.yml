@@ -1,0 +1,14 @@
+# For an nginx that runs in Docker: put the backend on nginx's network as "kaputt-backend".
+#   PROXY_NETWORK=<nginx network> docker compose -f deploy/compose.yml -f deploy/compose.proxy.yml up -d
+# Find the network: docker inspect <nginx container> -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}'
+services:
+  backend:
+    networks:
+      default:
+      proxy:
+        aliases: [kaputt-backend]
+
+networks:
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:?set PROXY_NETWORK to the network nginx is on}

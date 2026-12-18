@@ -40,9 +40,11 @@ Errors about the `postgis` extension or `spatial_ref_sys` during `pg_restore` ar
 
 ## 3. nginx, DNS, frontends
 
-- nginx: `deploy/nginx.conf` (SSE unbuffered, 15 MB photos), then
-  `certbot --nginx -d kaputt-api.wildpost.win`.
-- Cloudflare: `A` record `kaputt-api` → server IP, DNS only.
+- nginx in Docker: start the backend on nginx's network with
+  `PROXY_NETWORK=<net> docker compose -f deploy/compose.yml -f deploy/compose.proxy.yml up -d`,
+  copy `deploy/nginx.conf` next to the other site configs, `nginx -t`, `nginx -s reload`.
+- Cloudflare: `A` record `kaputt-api` → server IP, proxied (orange cloud); TLS ends at
+  Cloudflare, nginx listens on 80 (SSL mode Flexible for this host).
 - Vercel, both projects: `BACKEND_URL=https://kaputt-api.wildpost.win`, then redeploy.
 - Stop any other backend using the same chain wallet first.
 
