@@ -7,9 +7,12 @@ export type ReportDetail = Schemas['ReportDetail']
 export type ReportEvent = Schemas['ReportEvent']
 export type SubmitResult = Schemas['SubmitResult']
 export type Department = Schemas['Department']
+export type DepartmentCode = Schemas['DepartmentCode']
+export type Status = Schemas['Status']
 export type Stats = Schemas['Stats']
 export type Clock = Schemas['Clock']
 export type Providers = Schemas['Providers']
+export type ProviderSlot = Schemas['ProviderSlot']
 export type MapPoint = Schemas['MapPoint']
 
 export class ApiError extends Error {
