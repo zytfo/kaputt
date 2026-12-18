@@ -216,3 +216,98 @@ async def test_trigger_uses_the_change_time(client, admin_headers):
 
     evs = [e for e in await FakeChain().read_events() if e["id"] == rid]
     assert chain_stats.compute(evs, now=0)[0]["avg_days_to_fix"] == 5.0
+
+
+async def test_demo_reset_does_not_recycle_report_or_job_ids(client, admin_headers, conn):
+    old = await new_report()
+    last_job = (await (await conn.execute("select max(id) as id from chain_jobs")).fetchone())["id"]
+    assert (await client.post("/api/admin/reset", headers=admin_headers)).status_code == 204
+    first = await (await conn.execute("select min(id) as id, min(report_id) as rid from chain_jobs")).fetchone()
+    assert first["rid"] > old and first["id"] > last_job
+
+
+async def test_recover_reused_ids_and_lost_receipts(client, conn, monkeypatch):
+    """Simulate a legacy reset: old ids on Fuji, new local data, retries already exhausted."""
+    from web3 import EthereumTesterProvider, Web3
+
+    w3 = Web3(EthereumTesterProvider())
+    me = w3.eth.accounts[0]
+    deploy = w3.eth.contract(abi=ARTIFACT["abi"], bytecode=ARTIFACT["bytecode"]).constructor().transact({"from": me})
+    address = w3.eth.wait_for_transaction_receipt(deploy).contractAddress
+
+    def connect():
+        chain = chain_adapter.FujiChain(w3=w3, address=address, sender=me)
+        monkeypatch.setattr(anchor, "get_chain", lambda: chain)
+        monkeypatch.setattr("app.routes.chain.get_chain", lambda: chain)
+        return chain
+
+    fuji = connect()
+    rid = await new_report("pothole")
+    other = await new_report("broken bin", lat=48.25)
+    old_hash = "0x" + "ab" * 32
+    await fuji.file_report(rid, old_hash, "road", "MA28", "u2edk8", "routed", 1)
+    original = await fuji.file_report(other, await anchor.content_hash(conn, other),
+                                      "waste", "MA48", "u2edk8", "routed", 1)
+    highest = other + 10  # There may be gaps. reportCount is not the highest id.
+    await fuji.file_report(highest, old_hash, "road", "MA28", "u2edk8", "routed", 1)
+    await conn.execute("update chain_jobs set state = 'failed', attempts = 8 where report_id = %s", (rid,))
+    await force_status(rid, "in_progress")
+    await anchor.run_once()
+    assert [s for _, _, s in await jobs(rid)] == ["done", "done"]
+    assert (await client.get(f"/api/reports/{other}/chain")).json()["filed"]["tx_hash"] == original
+    assert fuji.contract.functions.reportCount().call() == 4
+    recovered = next(e["id"] for e in await fuji.read_events() if e["id"] > highest)
+    assert await fuji.read_hash(recovered) == "0x" + await anchor.content_hash(conn, rid)
+    fuji = connect()  # A restart must keep the same mapping for all status changes and reads.
+    await force_status(rid, "resolved")
+    await force_status(rid, "verified")
+    await anchor.run_once()
+    trail = (await client.get(f"/api/reports/{rid}/chain")).json()
+    assert trail["matches"] is True and trail["pending"] == 0
+    assert [s["status"] for s in trail["statuses"]] == ["in_progress", "resolved", "verified"]
+    assert all(t["explorer_url"] for t in [trail["filed"], *trail["statuses"]])
+    assert await fuji.read_hash(rid) == old_hash
+    assert fuji.contract.functions.reports(rid).call()[1].rstrip(b"\0") == b"routed"
+    assert fuji.contract.functions.reports(recovered).call()[1].rstrip(b"\0") == b"verified"
+    from uuid import uuid4
+
+    from tests.test_worker import W, claim, proof, review
+
+    citizen, worker = str(uuid4()), W()
+    fresh = await new_report("broken bin", lat=48.29, citizen_id=citizen)
+    assert fresh > recovered
+    await anchor.run_once()
+    assert await fuji.read_hash(fresh) == "0x" + await anchor.content_hash(conn, fresh)
+    assert (await claim(client, fresh, worker)).status_code == 200
+    pid = (await proof(client, fresh, worker)).json()["proof"]["id"]
+    assert (await review(client, fresh, citizen, pid, "confirm")).status_code == 200
+    await anchor.run_once()
+    receipt = (await client.get(f"/api/reports/{fresh}/chain")).json()
+    assert receipt["matches"] and not receipt["pending"]
+    assert [tx["status"] for tx in receipt["statuses"]] == ["in_progress", "resolved", "verified"]
+    assert (await client.get(f"/api/reports/{fresh}")).json()["chain"]["tx_hash"] == receipt["filed"]["tx_hash"]
+    await conn.execute("update reports set title = 'altered' where id = %s", (rid,))
+    assert (await client.get(f"/api/reports/{rid}/chain")).json()["matches"] is False
+
+
+async def test_registry_scan_without_configured_deployment_block(monkeypatch):
+    from web3 import EthereumTesterProvider, Web3
+
+    w3 = Web3(EthereumTesterProvider())
+    me = w3.eth.accounts[0]
+    w3.provider.ethereum_tester.mine_blocks(12)
+    deploy = w3.eth.contract(abi=ARTIFACT["abi"], bytecode=ARTIFACT["bytecode"]).constructor().transact({"from": me})
+    receipt = w3.eth.wait_for_transaction_receipt(deploy)
+    fuji = chain_adapter.FujiChain(w3=w3, address=receipt.contractAddress, sender=me)
+    await fuji.file_report(3, "ab" * 32, "road", "MA28", "u2edk8", "routed", 1)
+    monkeypatch.setattr(chain_adapter.settings, "fuji_registry_block", 0)
+    ranges = []
+    get_logs = w3.eth.get_logs
+
+    def track(query):
+        ranges.append(query["fromBlock"])
+        return get_logs(query)
+
+    monkeypatch.setattr(w3.eth, "get_logs", track)
+    assert len(await fuji.read_events()) == 2
+    assert ranges == [receipt.blockNumber]

@@ -80,6 +80,8 @@ class FujiChain:
         self._lock = asyncio.Lock()  # one transaction at a time keeps nonces in order
         self._read_lock = asyncio.Lock()
         self._events: list[dict] = []  # registry events read so far
+        self.filings: dict[int, tuple[str, str]] = {}  # registry id -> (content hash, transaction)
+        self.reconciled = False
         self._cursor: int | None = None  # next block to read
 
     async def file_report(self, report_id, content_hash, category, department, geohash, status, at) -> str:
@@ -91,11 +93,26 @@ class FujiChain:
     async def set_status(self, report_id, status, at) -> str:
         return await self._send(self.contract.functions.setStatus(report_id, b32(status), at))
 
+    def _deployment_block(self, latest: int) -> int:
+        """Avoid walking millions of empty blocks if the optional start block is unset."""
+        if settings.fuji_registry_block:
+            return settings.fuji_registry_block
+        low, high = 0, latest
+        while low < high:
+            mid = (low + high) // 2
+            if self.w3.eth.get_code(self.address, mid):
+                high = mid
+            else:
+                low = mid + 1
+        return high
+
     async def read_events(self) -> list[dict]:
         """All registry events, read from the chain in chunks (public RPCs cap the block range)."""
         async with self._read_lock:
             latest = await asyncio.to_thread(lambda: self.w3.eth.block_number)
-            start = self._cursor if self._cursor is not None else settings.fuji_registry_block
+            start = self._cursor
+            if start is None:
+                start = await asyncio.to_thread(self._deployment_block, latest)
             while start <= latest:
                 end = min(start + LOG_CHUNK - 1, latest)
                 raw = await asyncio.to_thread(self.w3.eth.get_logs, {
@@ -104,13 +121,14 @@ class FujiChain:
                 logs = [l for l in logs if l is not None]
                 for l in logs:
                     if l.event == "ReportFiled":
+                        self.filings[l.args.id] = (bytes(l.args.contentHash).hex(), self.w3.to_hex(l.transactionHash))
                         self._events.append({"event": "filed", "id": l.args.id, "at": l.args.at,
                                              "department": text32(l.args.department)})
                     else:
                         self._events.append({"event": "status", "id": l.args.id, "at": l.args.at,
                                              "status": text32(l.args.status)})
                 start = end + 1
-            self._cursor = start
+                self._cursor = start
             return list(self._events)
 
     async def read_hash(self, report_id) -> str | None:

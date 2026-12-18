@@ -30,7 +30,7 @@ async def chain_trail(report_id: int):
 
     matches = None
     if filed:
-        anchored = (await chain.read_hash(report_id) if real else None) or filed["content_hash"]
+        anchored = (await chain.read_hash(filed["registry_id"] or report_id) if real else None) or filed["content_hash"]
         matches = anchored.removeprefix("0x") == now_hash
     address = chain.address if real else None
     return ChainTrail(network=network, contract_address=address, contract_url=address_url(address),

@@ -130,6 +130,8 @@ create table if not exists chain_jobs (
   done_at     timestamptz
 );
 alter table chain_jobs add column if not exists at timestamptz;  -- the app clock at the change
+-- Legacy demo resets reused report numbers. Only a remapped filing needs a separate registry id.
+alter table chain_jobs add column if not exists registry_id bigint;
 create index if not exists chain_jobs_state_idx on chain_jobs (state, id);
 create index if not exists chain_jobs_report_idx on chain_jobs (report_id, id);
 

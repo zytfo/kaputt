@@ -20,7 +20,8 @@ async def apply_schema() -> None:
 
 async def reset_data(conn: AsyncConnection) -> None:
     """Wipe all report data and reset the virtual clock. Departments are kept."""
-    await conn.execute(f"truncate {', '.join(DATA_TABLES)} restart identity cascade")
+    # Fuji keeps its filings forever. Also never let an in-flight job finish on a new row.
+    await conn.execute(f"truncate {', '.join(DATA_TABLES)} continue identity cascade")
     await conn.execute("update app_clock set offset_days = 0")
     await conn.execute("update departments set phone = null")
     from . import clock

@@ -12,7 +12,7 @@ import logging
 from datetime import timedelta
 
 from .. import db, events
-from ..adapters.chain import FakeChain, get_chain
+from ..adapters.chain import FakeChain, FujiChain, get_chain
 from ..config import settings
 
 log = logging.getLogger(__name__)
@@ -75,15 +75,53 @@ async def _backfill(conn) -> None:
             ([r["report_id"] for r in filed],))
 
 
+async def _reconcile(conn, chain: FujiChain) -> None:
+    """Reserve old Fuji ids and repair unanchored reports from a pre-fix reset.
+
+    Share the report sequence so a replacement id can never be assigned to a future report.
+    Keep the local report id (and thus links, subscribers, proofs and the content hash) intact.
+    """
+    if not chain.filings:
+        return
+    highest = max(chain.filings)
+    async with conn.transaction():
+        # Block concurrent report inserts only during local sequence allocation, never during RPC.
+        await conn.execute("lock table reports in share row exclusive mode")
+        await conn.execute(
+            """select setval('reports_id_seq', %s, true) from reports_id_seq
+               where last_value < %s or (last_value = %s and not is_called)""",
+            (highest, highest, highest))
+        rows = await (await conn.execute(
+            """select id, report_id, coalesce(registry_id, report_id) as target from chain_jobs
+               where kind = 'file' and state in ('pending', 'failed')
+                 and coalesce(registry_id, report_id) <= %s order by id for update""", (highest,))).fetchall()
+        for row in rows:
+            existing = chain.filings.get(row["target"])
+            if not existing:
+                continue
+            # A matching filing means only the receipt was lost. Reuse its transaction.
+            same = existing[0] == await content_hash(conn, row["report_id"])
+            await conn.execute(
+                """update chain_jobs set registry_id = case when %s then registry_id else nextval('reports_id_seq') end,
+                       state = 'pending', attempts = 0, last_error = null, next_try_at = created_at
+                   where id = %s""", (same, row["id"]))
+
+
 async def run_once(ignore_backoff: bool = False) -> int:
     """Send what is due. Returns the number of jobs anchored."""
     chain = get_chain()
+    reconcile = isinstance(chain, FujiChain) and not chain.reconciled
+    if reconcile:
+        await chain.read_events()
     async with db.pool.connection() as conn:
         await _backfill(conn)
         if chain.network == "fuji":  # records made on the test ledger go to the real chain too
             await conn.execute("""update chain_jobs set state = 'pending', tx_hash = null, network = null,
                                       attempts = 0, next_try_at = now()
                                   where network = 'fake' and state = 'done'""")
+        if reconcile:
+            await _reconcile(conn, chain)
+            chain.reconciled = True
         due = await (await conn.execute(
             f"""select * from chain_jobs where state = 'pending' {"" if ignore_backoff else "and next_try_at <= now()"}
                 order by (kind <> 'file'), id limit {BATCH}""")).fetchall()
@@ -94,8 +132,11 @@ async def run_once(ignore_backoff: bool = False) -> int:
             continue
         async with db.pool.connection() as conn:
             filed = await (await conn.execute(
-                "select id, state from chain_jobs where report_id = %s and kind = 'file' order by id limit 1",
+                "select id, state, registry_id from chain_jobs where report_id = %s and kind = 'file' order by id limit 1",
                 (rid,))).fetchone()
+            if not filed:  # demo reset during this batch
+                continue
+            target = filed["registry_id"] or rid
             if job["kind"] == "status":
                 if filed["state"] != "done":
                     blocked.add(rid)
@@ -118,10 +159,14 @@ async def run_once(ignore_backoff: bool = False) -> int:
         at = int((job["at"] or job["created_at"]).timestamp())
         try:  # no connection held while waiting for the chain
             if job["kind"] == "file":
-                tx = await chain.file_report(rid, h, r["category"] or "other", r["department"] or "OPERATOR",
-                                             geohash(r["lat"], r["lng"]), job["status"], at)
+                existing = chain.filings.get(target) if isinstance(chain, FujiChain) else None
+                if existing and existing[0] == h:
+                    tx = existing[1]
+                else:
+                    tx = await chain.file_report(target, h, r["category"] or "other", r["department"] or "OPERATOR",
+                                                 geohash(r["lat"], r["lng"]), job["status"], at)
             else:
-                tx = await chain.set_status(rid, job["status"], at)
+                tx = await chain.set_status(target, job["status"], at)
         except Exception as e:
             blocked.add(rid)
             await _failed(job, e)
@@ -145,9 +190,11 @@ async def _done(job, chain, tx: str, h: str | None) -> None:
     rid, net = job["report_id"], chain.network
     async with db.pool.connection() as conn:
         async with conn.transaction():
-            await conn.execute(
+            result = await conn.execute(
                 """update chain_jobs set state = 'done', tx_hash = %s, network = %s, content_hash = %s,
                        done_at = now() where id = %s""", (tx, net, h, job["id"]))
+            if not result.rowcount:  # reset while the transaction was in flight
+                return
             if job["kind"] == "file" and not isinstance(chain, FakeChain):
                 await conn.execute("update reports set chain_tx_hash = %s where id = %s", (tx, rid))
             what = "report filed" if job["kind"] == "file" else f"status {job['status'].replace('_', ' ')}"
