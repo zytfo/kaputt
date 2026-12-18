@@ -80,7 +80,7 @@ paths:
         would go to; an empty list when nothing public is visible. Writes nothing: no report,
         event, subscriber, upload, geocoding or letter. Filing still goes through
         `POST /api/reports` with the original photo and the chosen or edited text.
-        Use only when `/api/health` has `report_preview: true`. At most 10 per citizen per minute.
+        Use only when `/api/health` has `report_preview: true`. At most 10 per citizen and 60 in total per minute (429 `too_many_previews`).
       requestBody:
         required: true
         content:

@@ -6,7 +6,7 @@ may abandon it at any time; filing still goes through POST /api/reports.
 
 import asyncio
 import time
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
 
 from fastapi import APIRouter, File, Form, UploadFile
 from pydantic import UUID4
@@ -24,7 +24,10 @@ router = APIRouter(prefix="/api")
 TIMEOUT_S = 12
 MAX_CHOICES = 3
 LIMIT, WINDOW_S = 10, 60.0  # previews per citizen per minute (each one is a paid model call)
-_recent: dict[str, deque] = defaultdict(deque)
+GLOBAL_LIMIT = 60  # per minute across everyone: citizen ids are client-chosen, so this is the real cap
+MAX_TRACKED = 5_000  # citizens remembered at once; the least recently seen are dropped
+_recent: OrderedDict[str, deque] = OrderedDict()
+_global: deque = deque()
 
 
 def available() -> bool:
@@ -34,15 +37,18 @@ def available() -> bool:
 
 def _throttle(citizen_id: str) -> None:
     now = time.monotonic()
-    q = _recent[citizen_id]
+    while _global and _global[0] <= now - WINDOW_S:
+        _global.popleft()
+    q = _recent.setdefault(citizen_id, deque())
+    _recent.move_to_end(citizen_id)
     while q and q[0] <= now - WINDOW_S:
         q.popleft()
-    if len(q) >= LIMIT:
+    if len(q) >= LIMIT or len(_global) >= GLOBAL_LIMIT:
         raise ApiError(429, "too_many_previews", "too many previews; wait a minute")
     q.append(now)
-    if len(_recent) > 10_000:  # keep memory bounded
-        for k in [k for k, v in _recent.items() if not v or v[-1] <= now - WINDOW_S]:
-            del _recent[k]
+    _global.append(now)
+    while len(_recent) > MAX_TRACKED:
+        _recent.popitem(last=False)
 
 
 @router.post("/reports/preview", response_model=Preview)

@@ -69,3 +69,27 @@ async def test_preview_is_rate_limited_per_citizen(client):
     assert check("POST", "/api/reports/preview", (await client.post(
         "/api/reports/preview", data=form("bin", me), files={"photo": ("a.jpg", JPEG, "image/jpeg")})), 429)["code"] \
         == "too_many_previews"
+
+
+async def test_fresh_citizen_ids_hit_the_global_budget(client, monkeypatch):
+    from app.routes import preview
+
+    monkeypatch.setattr(preview, "GLOBAL_LIMIT", 5)
+    monkeypatch.setattr(preview, "_global", __import__("collections").deque())
+    codes = [(await client.post("/api/reports/preview", data=form("bin"),  # a new citizen_id each time
+                                files={"photo": ("a.jpg", JPEG, "image/jpeg")})).status_code for _ in range(6)]
+    assert codes == [200] * 5 + [429]
+
+
+def test_citizen_table_has_a_hard_cap(monkeypatch):
+    import uuid as u
+
+    from app.routes import preview
+
+    monkeypatch.setattr(preview, "MAX_TRACKED", 50)
+    monkeypatch.setattr(preview, "GLOBAL_LIMIT", 10_000)
+    monkeypatch.setattr(preview, "_global", __import__("collections").deque())
+    monkeypatch.setattr(preview, "_recent", __import__("collections").OrderedDict())
+    for _ in range(200):
+        preview._throttle(str(u.uuid4()))
+    assert len(preview._recent) <= 50
