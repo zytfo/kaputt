@@ -1,0 +1,26 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# editors / OS
+.idea/
+.vscode/
+.DS_Store
+
+# node
+node_modules/
+dist/
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# runtime data
+backend/uploads/
+
+# superpowers (local agent planning artifacts)
+docs/superpowers/
+.superpowers/

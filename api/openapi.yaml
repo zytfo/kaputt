@@ -1,0 +1,987 @@
+openapi: 3.1.0
+info:
+  title: Kaputt API
+  version: 0.1.0
+  description: |
+    Contract between backend/, client/ and admin/. This file is the source of truth:
+    the backend implements it, the frontends generate types from it and can mock it
+    before the backend exists:
+
+        npx @stoplight/prism-cli mock api/openapi.yaml --port 8000
+        npx openapi-typescript api/openapi.yaml -o src/api/schema.ts
+
+    Conventions
+    - JSON uses snake_case. Timestamps are ISO-8601 strings in UTC and come from the
+      backend's *virtual* clock (see /api/admin/clock), so they jump forward after "+7 days".
+    - IDs are integers. Coordinates are WGS84 `lat` / `lng`.
+    - Errors always look like `Error` ({ "detail": "...", "code": "..." }).
+    - The citizen is identified by an anonymous `citizen_id` (UUID kept in localStorage).
+    - Every /api/admin/* call needs the header `X-Admin-Token` (401 without it; 503
+      `admin_token_not_configured` if the backend has no ADMIN_TOKEN of 8+ chars).
+    - Live updates come from GET /api/events/stream (Server-Sent Events), not from polling.
+      Polling GET /api/reports/{id} every 2 s is an acceptable fallback.
+    - Changing this file = tell the other two people. Additive changes (new optional
+      fields, new endpoints) are always fine; renames/removals need agreement.
+
+servers:
+  - url: http://localhost:8000
+
+security: [{}]
+
+tags:
+  - name: citizen
+    description: Used by client/
+  - name: admin
+    description: Used by admin/ (department + operator tabs)
+  - name: voice
+    description: Called by the voice platform (Mazed agent actions), not by our frontends
+  - name: shared
+
+paths:
+  # ───────────────────────────── citizen ─────────────────────────────
+  /api/reports:
+    post:
+      tags: [citizen]
+      operationId: createReport
+      summary: Submit a new issue (photo + location). Runs the whole agent pipeline.
+      description: |
+        Synchronous: returns after classify → route → dedupe → draft → submit (~3–8 s).
+        The client may show live progress by listening to /api/events/stream?citizen_id=...
+        while this request is in flight.
+
+        Possible outcomes:
+        - `created`: a new report was filed.
+        - `merged`: the same issue already existed nearby; the citizen was added to it.
+        - `not_an_issue`: the photo does not show a city problem; nothing was filed.
+        Dangerous issues also return `emergency` (show it prominently).
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [citizen_id, lat, lng]
+              properties:
+                citizen_id: { type: string, format: uuid }
+                lat: { type: number, example: 48.2167 }
+                lng: { type: number, example: 16.3958 }
+                photo: { type: string, format: binary, description: "JPEG/PNG/WebP, max 10 MB. Required unless text is given." }
+                text: { type: string, maxLength: 1000, example: "Bin is broken, trash everywhere" }
+                phone: { type: string, example: "+436601234567", description: "Optional, for SMS updates" }
+                wallet: { type: string, example: "0x1234567890abcdef1234567890abcdef12345678", description: "Optional, for rewards" }
+                language: { $ref: "#/components/schemas/Language" }
+      responses:
+        "201":
+          description: Pipeline finished
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SubmitResult" }
+              examples:
+                created:
+                  value:
+                    outcome: created
+                    message: "Sent to MA 48 (waste & street cleaning)."
+                    emergency: null
+                    report: &report_routed
+                      id: 1042
+                      status: routed
+                      category: waste
+                      department: MA48
+                      severity: medium
+                      title: "Broken bin"
+                      description_ai: "Broken public bin, litter scattered around it."
+                      description_raw: "Bin is broken, trash everywhere"
+                      address: "Praterstraße 12, 1020 Wien"
+                      lat: 48.2167
+                      lng: 16.3958
+                      photo_before_url: "/uploads/1042-before.jpg"
+                      photo_after_url: null
+                      reporter_count: 3
+                      priority: 2
+                      source: app
+                      created_at: "2026-12-18T14:02:00Z"
+                      updated_at: "2026-12-18T14:02:06Z"
+                      due_at: "2026-12-25T14:02:06Z"
+                      chain: null
+                      rejection_reason: null
+                      letter_de: "Sehr geehrte Damen und Herren, ..."
+                      events:
+                        - { id: 1, report_id: 1042, type: created, actor: citizen, message: "Report received", payload: null, created_at: "2026-12-18T14:02:00Z" }
+                        - { id: 2, report_id: 1042, type: classified, actor: agent, message: "Classified as waste (broken bin), severity medium", payload: { category: waste, severity: medium }, created_at: "2026-12-18T14:02:03Z" }
+                        - { id: 3, report_id: 1042, type: routed, actor: agent, message: "Routed to MA 48 (waste & street cleaning)", payload: { department: MA48 }, created_at: "2026-12-18T14:02:03Z" }
+                        - { id: 4, report_id: 1042, type: submitted, actor: agent, message: "Formal letter sent to MA 48", payload: null, created_at: "2026-12-18T14:02:06Z" }
+                      calls: []
+                merged:
+                  value:
+                    outcome: merged
+                    message: "3 people already reported this. We added your voice."
+                    emergency: null
+                    report: *report_routed
+                not_an_issue:
+                  value:
+                    outcome: not_an_issue
+                    message: "We couldn't see a city problem in this photo. Please take another one."
+                    emergency: null
+                    report: null
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+    get:
+      tags: [citizen]
+      operationId: listMyReports
+      summary: Reports the citizen filed or joined ("My reports"), newest first
+      parameters:
+        - name: citizen_id
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ReportSummary" }
+
+  /api/reports/{report_id}:
+    get:
+      tags: [citizen, admin]
+      operationId: getReport
+      summary: Full report with timeline and calls. Used by both client and admin.
+      parameters:
+        - $ref: "#/components/parameters/ReportId"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReportDetail" }
+              examples:
+                routed: { $ref: "#/components/examples/ReportDetailRouted" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/reports/{report_id}/verify:
+    post:
+      tags: [citizen]
+      operationId: verifyFix
+      summary: Upload an "after" photo; the agent decides whether the issue is fixed
+      description: Allowed when status is `resolved` (normal case) or `in_progress`.
+      parameters:
+        - $ref: "#/components/parameters/ReportId"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [citizen_id, photo]
+              properties:
+                citizen_id: { type: string, format: uuid }
+                photo: { type: string, format: binary }
+      responses:
+        "200":
+          description: Verification finished
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VerifyResult" }
+              example:
+                fixed: true
+                reason: "The bin has been replaced and the area is clean."
+                reward: { amount: 5, token: GRAETZL, tx_hash: "0xabc123", explorer_url: "https://testnet.snowtrace.io/tx/0xabc123" }
+                report: *report_routed
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /api/map/reports:
+    get:
+      tags: [citizen, admin]
+      operationId: mapReports
+      summary: Lightweight points for a map (client "nearby" view, admin operator map)
+      parameters:
+        - name: bbox
+          in: query
+          required: false
+          description: "min_lng,min_lat,max_lng,max_lat. Omit for all of Vienna."
+          schema: { type: string, example: "16.30,48.18,16.45,48.25" }
+        - name: status
+          in: query
+          required: false
+          schema: { type: array, items: { $ref: "#/components/schemas/Status" } }
+          style: form
+          explode: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/MapPoint" }
+
+  # ───────────────────────────── admin ─────────────────────────────
+  /api/admin/reports:
+    get:
+      tags: [admin]
+      operationId: adminListReports
+      security: [{ AdminToken: [] }]
+      summary: Department queue / operator list, sorted by priority desc, then created_at
+      parameters:
+        - name: department
+          in: query
+          schema: { $ref: "#/components/schemas/DepartmentCode" }
+        - name: status
+          in: query
+          schema: { type: array, items: { $ref: "#/components/schemas/Status" } }
+          style: form
+          explode: true
+        - name: limit
+          in: query
+          schema: { type: integer, default: 100, maximum: 500 }
+      responses:
+        "401": { $ref: "#/components/responses/AdminUnauthorized" }
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ReportSummary" }
+
+  /api/admin/reports/{report_id}/status:
+    post:
+      tags: [admin]
+      operationId: adminSetStatus
+      security: [{ AdminToken: [] }]
+      summary: Department action (In progress / Resolved / Reject)
+      description: |
+        Allowed transitions:
+        routed → in_progress | resolved | rejected;
+        in_progress → resolved | rejected.
+        `reason` is required for `rejected`.
+      parameters:
+        - $ref: "#/components/parameters/ReportId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [in_progress, resolved, rejected] }
+                reason: { type: string, example: "Private property, not our area." }
+      responses:
+        "401": { $ref: "#/components/responses/AdminUnauthorized" }
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReportDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /api/admin/reports/{report_id}/route:
+    post:
+      tags: [admin]
+      operationId: adminRoute
+      security: [{ AdminToken: [] }]
+      summary: Operator manually routes a report the agent could not route (category `other`)
+      parameters:
+        - $ref: "#/components/parameters/ReportId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [department]
+              properties:
+                department: { $ref: "#/components/schemas/DepartmentCode" }
+      responses:
+        "401": { $ref: "#/components/responses/AdminUnauthorized" }
+        "200":
+          description: Routed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReportDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /api/admin/departments:
+    get:
+      tags: [admin]
+      operationId: listDepartments
+      security: [{ AdminToken: [] }]
+      summary: Departments with their follow-up phone numbers and open counts
+      responses:
+        "401": { $ref: "#/components/responses/AdminUnauthorized" }
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Department" }
+              example:
+                - { code: MA48, name: "Waste management & street cleaning", phone: "+436601111111", open_count: 12 }
+                - { code: MA28, name: "Roads", phone: null, open_count: 4 }
+
+  /api/admin/departments/{code}:
+    patch:
+      tags: [admin]
+      operationId: updateDepartment
+      security: [{ AdminToken: [] }]
+      summary: Set the phone number the agent calls for follow-ups (a judge's phone on stage)
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/DepartmentCode" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                phone: { type: [string, "null"], example: "+436601111111" }
+      responses:
+        "401": { $ref: "#/components/responses/AdminUnauthorized" }
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Department" }
+
+  /api/admin/events:
+    get:
+      tags: [admin]
+      operationId: recentEvents
+      security: [{ AdminToken: [] }]
+      summary: Last N events for the initial render of the live feed (then switch to SSE)
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, default: 50, maximum: 500 }
+      responses:
+        "401": { $ref: "#/components/responses/AdminUnauthorized" }
+        "200":
+          description: OK, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ReportEvent" }
+
+  /api/admin/stats:
+    get:
+      tags: [admin]
+      operationId: stats
+      security: [{ AdminToken: [] }]
+      summary: Totals and per-department resolution times for the operator tab
+      responses:
+        "401": { $ref: "#/components/responses/AdminUnauthorized" }
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Stats" }
+
+  /api/admin/clock:
+    get:
+      tags: [admin]
+      operationId: getClock
+      security: [{ AdminToken: [] }]
+      summary: Current virtual time
+      responses:
+        "401": { $ref: "#/components/responses/AdminUnauthorized" }
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Clock" }
+
+  /api/admin/clock/advance:
+    post:
+      tags: [admin]
+      operationId: advanceClock
+      security: [{ AdminToken: [] }]
+      summary: The "+7 days" button. Advances virtual time and runs follow-ups immediately.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [days]
+              properties:
+                days: { type: integer, minimum: 1, maximum: 60, example: 7 }
+      responses:
+        "401": { $ref: "#/components/responses/AdminUnauthorized" }
+        "200":
+          description: Clock advanced; `events` are what the agent did as a result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [clock, events]
+                properties:
+                  clock: { $ref: "#/components/schemas/Clock" }
+                  events:
+                    type: array
+                    items: { $ref: "#/components/schemas/ReportEvent" }
+
+  /api/admin/providers:
+    get:
+      tags: [admin]
+      operationId: getProviders
+      security: [{ AdminToken: [] }]
+      summary: Which LLM / voice / chain implementations are active, and what else is available
+      responses:
+        "401": { $ref: "#/components/responses/AdminUnauthorized" }
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Providers" }
+    patch:
+      tags: [admin]
+      operationId: setProviders
+      security: [{ AdminToken: [] }]
+      summary: Switch providers at runtime (e.g. Claude → Grok). Not persisted across restarts.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                llm_vision: { type: string, example: "grok" }
+                llm_text: { type: string, example: "anthropic" }
+                voice: { type: string, example: "fake" }
+                chain: { type: string, example: "fuji" }
+      responses:
+        "401": { $ref: "#/components/responses/AdminUnauthorized" }
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Providers" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /api/admin/reset:
+    post:
+      tags: [admin]
+      operationId: resetDemo
+      security: [{ AdminToken: [] }]
+      summary: Wipe all data, reset the clock and load the seed reports. For rehearsals. Requires DEMO_MODE=true.
+      responses:
+        "401": { $ref: "#/components/responses/AdminUnauthorized" }
+        "403": { $ref: "#/components/responses/DemoModeOff" }
+        "204": { description: Done }
+
+  # ───────────────────────────── voice ─────────────────────────────
+  # These are "actions" (tools) that the voice agent configured on the Mazed
+  # platform calls over HTTPS. They are platform-neutral on purpose: any voice
+  # platform that can call an HTTP tool can use them. Auth: X-Kaputt-Secret header.
+  /api/voice/tools/create-report:
+    post:
+      tags: [voice]
+      operationId: voiceCreateReport
+      summary: Citizen called in; the voice agent collected the details and files the report
+      security: [{ VoiceSecret: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [call_id, description, address]
+              properties:
+                call_id: { type: string, description: The voice platform's call/session id }
+                caller_phone: { type: [string, "null"], example: "+436609999999" }
+                description: { type: string, example: "Street light is out, house side" }
+                address: { type: string, example: "Praterstraße 12, 1020 Wien" }
+                language: { $ref: "#/components/schemas/Language" }
+                transcript: { type: [string, "null"] }
+      responses:
+        "201":
+          description: Filed. `say` is a short sentence the voice agent reads to the caller.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [outcome, say]
+                properties:
+                  outcome: { type: string, enum: [created, merged, address_not_found] }
+                  report_id: { type: [integer, "null"], example: 1043 }
+                  department: { oneOf: [{ $ref: "#/components/schemas/DepartmentCode" }, { type: "null" }] }
+                  say: { type: string, example: "Thank you! Report 1043 was sent to the street lighting department. We'll text you updates." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/voice/tools/report-status:
+    post:
+      tags: [voice]
+      operationId: voiceReportStatus
+      summary: Caller asks "what happened with my report?"
+      security: [{ VoiceSecret: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                report_id: { type: integer }
+                caller_phone: { type: string, description: Used to find the latest report when no id is given }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [found, say]
+                properties:
+                  found: { type: boolean }
+                  report_id: { type: [integer, "null"] }
+                  status: { oneOf: [{ $ref: "#/components/schemas/Status" }, { type: "null" }] }
+                  say: { type: string, example: "Report 1042 is in progress at MA 48. They promised a fix by Thursday." }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/voice/tools/outbound-context:
+    post:
+      tags: [voice]
+      operationId: voiceOutboundContext
+      summary: At the start of an outbound follow-up call, the voice agent fetches what to say
+      security: [{ VoiceSecret: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [call_id]
+              properties:
+                call_id: { type: string }
+                report_id: { type: integer, description: Passed as call metadata when we started the call }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OutboundCallContext" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/voice/tools/log-call-outcome:
+    post:
+      tags: [voice]
+      operationId: voiceLogOutcome
+      summary: End of an outbound follow-up call; record what the department said
+      security: [{ VoiceSecret: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [call_id, report_id, outcome]
+              properties:
+                call_id: { type: string }
+                report_id: { type: integer }
+                outcome: { type: string, example: "Crew will come on Thursday" }
+                promised_date: { type: [string, "null"], format: date, example: "2026-12-24" }
+                department_status: { type: [string, "null"], enum: [in_progress, resolved, rejected, unknown, null] }
+                transcript: { type: [string, "null"] }
+      responses:
+        "200":
+          description: Recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /api/voice/webhook:
+    post:
+      tags: [voice]
+      operationId: voiceWebhook
+      summary: Raw platform events (call started/ended, transcript). Shape is platform-specific; stored as-is.
+      security: [{ VoiceSecret: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200": { description: Accepted }
+
+  # ───────────────────────────── shared ─────────────────────────────
+  /api/events/stream:
+    get:
+      tags: [shared]
+      operationId: eventStream
+      summary: Server-Sent Events. One `report_event` message per new ReportEvent.
+      description: |
+        Use the browser's EventSource:
+
+            const es = new EventSource(`${API}/api/events/stream?citizen_id=${id}`)
+            es.addEventListener("report_event", e => onEvent(JSON.parse(e.data)))
+
+        Messages:
+        - `event: report_event`, `data: <ReportEvent JSON>`
+        - `event: ping`, `data: {}` every 15 s (keep-alive; ignore)
+        No filters = everything (operator feed).
+      parameters:
+        - name: report_id
+          in: query
+          schema: { type: integer }
+        - name: citizen_id
+          in: query
+          description: Only events for reports this citizen is subscribed to
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+
+  /api/health:
+    get:
+      tags: [shared]
+      operationId: health
+      summary: Liveness and active providers
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: { type: boolean }
+                  providers: { $ref: "#/components/schemas/Providers" }
+
+components:
+  securitySchemes:
+    VoiceSecret:
+      type: apiKey
+      in: header
+      name: X-Kaputt-Secret
+    AdminToken:
+      type: apiKey
+      in: header
+      name: X-Admin-Token
+      description: Shared admin token (ADMIN_TOKEN on the backend). Required on every /api/admin/* call.
+
+  parameters:
+    ReportId:
+      name: report_id
+      in: path
+      required: true
+      schema: { type: integer, example: 1042 }
+
+  responses:
+    BadRequest:
+      description: Invalid input
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { detail: "photo or text is required", code: "missing_input" }
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { detail: "report 9999 not found", code: "not_found" }
+    Conflict:
+      description: Not allowed in the current status
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { detail: "cannot move from verified to in_progress", code: "invalid_transition" }
+    TooLarge:
+      description: Photo too large
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { detail: "photo exceeds 10 MB", code: "too_large" }
+    Unauthorized:
+      description: Missing or wrong X-Kaputt-Secret
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { detail: "unauthorized", code: "unauthorized" }
+
+    AdminUnauthorized:
+      description: Missing or wrong X-Admin-Token
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { detail: "unauthorized", code: "unauthorized" }
+    DemoModeOff:
+      description: Reset is only allowed when the backend runs with DEMO_MODE=true
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { detail: "reset is disabled", code: "demo_mode_off" }
+
+  schemas:
+    Error:
+      type: object
+      required: [detail, code]
+      properties:
+        detail: { type: string }
+        code: { type: string }
+
+    Language:
+      type: string
+      enum: [de, en]
+      default: en
+      description: Language for messages to the citizen. Letters to departments are always German.
+
+    Status:
+      type: string
+      enum: [new, routed, in_progress, resolved, verified, rejected]
+
+    Category:
+      type: string
+      enum: [waste, road, lighting, park, other]
+
+    DepartmentCode:
+      type: string
+      enum: [MA48, MA28, MA33, MA42, OPERATOR]
+      description: "MA48 waste, MA28 roads, MA33 lighting, MA42 parks, OPERATOR = manual queue"
+
+    Severity:
+      type: string
+      enum: [low, medium, high, urgent]
+
+    Source:
+      type: string
+      enum: [app, voice]
+
+    Actor:
+      type: string
+      enum: [agent, citizen, department, operator]
+
+    EventType:
+      type: string
+      enum:
+        - created
+        - classified
+        - routed
+        - duplicate_merged
+        - submitted
+        - status_changed
+        - reminder_sent
+        - call_started
+        - call_finished
+        - verify_requested
+        - verified
+        - verify_failed
+        - rejected
+        - chain_anchored
+        - reward_paid
+        - error
+
+    ReportSummary:
+      type: object
+      required: [id, status, lat, lng, source, reporter_count, priority, created_at, updated_at]
+      properties:
+        id: { type: integer, example: 1042 }
+        status: { $ref: "#/components/schemas/Status" }
+        category: { oneOf: [{ $ref: "#/components/schemas/Category" }, { type: "null" }] }
+        department: { oneOf: [{ $ref: "#/components/schemas/DepartmentCode" }, { type: "null" }] }
+        severity: { oneOf: [{ $ref: "#/components/schemas/Severity" }, { type: "null" }] }
+        title: { type: [string, "null"], description: "Short agent-written title", example: "Broken bin" }
+        description_ai: { type: [string, "null"], example: "Broken public bin, litter scattered around it." }
+        address: { type: [string, "null"], example: "Praterstraße 12, 1020 Wien" }
+        lat: { type: number, example: 48.2167 }
+        lng: { type: number, example: 16.3958 }
+        photo_before_url: { type: [string, "null"], example: "/uploads/1042-before.jpg" }
+        reporter_count: { type: integer, example: 3 }
+        priority: { type: integer, example: 2 }
+        source: { $ref: "#/components/schemas/Source" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        due_at: { type: [string, "null"], format: date-time, description: Next follow-up check }
+        chain: { oneOf: [{ $ref: "#/components/schemas/ChainRef" }, { type: "null" }] }
+
+    ReportDetail:
+      allOf:
+        - $ref: "#/components/schemas/ReportSummary"
+        - type: object
+          required: [events, calls]
+          properties:
+            description_raw: { type: [string, "null"] }
+            letter_de: { type: [string, "null"], description: Formal letter sent to the department }
+            photo_after_url: { type: [string, "null"] }
+            rejection_reason: { type: [string, "null"] }
+            events:
+              type: array
+              description: Timeline, oldest first
+              items: { $ref: "#/components/schemas/ReportEvent" }
+            calls:
+              type: array
+              items: { $ref: "#/components/schemas/Call" }
+
+    ReportEvent:
+      type: object
+      required: [id, report_id, type, actor, message, created_at]
+      properties:
+        id: { type: integer }
+        report_id: { type: integer }
+        type: { $ref: "#/components/schemas/EventType" }
+        actor: { $ref: "#/components/schemas/Actor" }
+        message: { type: string, description: "Human-readable line, shown as-is in feeds and timelines", example: "Classified as waste (broken bin), severity medium" }
+        payload: { type: [object, "null"], additionalProperties: true }
+        created_at: { type: string, format: date-time }
+
+    Call:
+      type: object
+      required: [id, report_id, direction, created_at]
+      properties:
+        id: { type: integer }
+        report_id: { type: integer }
+        direction: { type: string, enum: [inbound, outbound] }
+        summary: { type: [string, "null"] }
+        outcome: { type: [string, "null"], example: "Crew will come on Thursday" }
+        promised_date: { type: [string, "null"], format: date }
+        transcript: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+
+    SubmitResult:
+      type: object
+      required: [outcome, message]
+      properties:
+        outcome: { type: string, enum: [created, merged, not_an_issue] }
+        message: { type: string, description: Ready-to-show sentence for the citizen }
+        report: { oneOf: [{ $ref: "#/components/schemas/ReportDetail" }, { type: "null" }] }
+        emergency:
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [message, phone]
+              properties:
+                message: { type: string, example: "This looks dangerous. If anyone is at risk, call emergency services now." }
+                phone: { type: string, example: "112" }
+
+    VerifyResult:
+      type: object
+      required: [fixed, reason, report]
+      properties:
+        fixed: { type: boolean }
+        reason: { type: string }
+        report: { $ref: "#/components/schemas/ReportDetail" }
+        reward:
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [amount, token]
+              properties:
+                amount: { type: integer, example: 5 }
+                token: { type: string, example: GRAETZL }
+                tx_hash: { type: [string, "null"] }
+                explorer_url: { type: [string, "null"] }
+
+    MapPoint:
+      type: object
+      required: [id, lat, lng, status]
+      properties:
+        id: { type: integer }
+        lat: { type: number }
+        lng: { type: number }
+        status: { $ref: "#/components/schemas/Status" }
+        category: { oneOf: [{ $ref: "#/components/schemas/Category" }, { type: "null" }] }
+        title: { type: [string, "null"] }
+        reporter_count: { type: integer }
+
+    Department:
+      type: object
+      required: [code, name, open_count]
+      properties:
+        code: { $ref: "#/components/schemas/DepartmentCode" }
+        name: { type: string }
+        phone: { type: [string, "null"], description: Number the agent calls for follow-ups }
+        open_count: { type: integer }
+
+    Stats:
+      type: object
+      required: [totals, departments]
+      properties:
+        totals:
+          type: object
+          required: [reports, open, verified, duplicates_merged, calls_made, reminders_sent]
+          properties:
+            reports: { type: integer }
+            open: { type: integer }
+            verified: { type: integer }
+            duplicates_merged: { type: integer }
+            calls_made: { type: integer }
+            reminders_sent: { type: integer }
+        departments:
+          type: array
+          items:
+            type: object
+            required: [department, open, resolved]
+            properties:
+              department: { $ref: "#/components/schemas/DepartmentCode" }
+              open: { type: integer }
+              resolved: { type: integer }
+              avg_days_to_resolve: { type: [number, "null"], example: 4.5 }
+
+    Clock:
+      type: object
+      required: [now, offset_days]
+      properties:
+        now: { type: string, format: date-time }
+        offset_days: { type: integer }
+
+    ChainRef:
+      type: object
+      required: [tx_hash, explorer_url]
+      properties:
+        tx_hash: { type: string }
+        explorer_url: { type: string, example: "https://testnet.snowtrace.io/tx/0xabc123" }
+
+    ProviderSlot:
+      type: object
+      required: [active, available]
+      properties:
+        active: { type: string, example: anthropic }
+        model: { type: [string, "null"], example: "claude-sonnet-5-5" }
+        available: { type: array, items: { type: string }, example: [anthropic, grok, openai, fake] }
+
+    Providers:
+      type: object
+      required: [llm_vision, llm_text, voice, chain]
+      properties:
+        llm_vision: { $ref: "#/components/schemas/ProviderSlot" }
+        llm_text: { $ref: "#/components/schemas/ProviderSlot" }
+        voice: { $ref: "#/components/schemas/ProviderSlot" }
+        chain: { $ref: "#/components/schemas/ProviderSlot" }
+
+    OutboundCallContext:
+      type: object
+      required: [report_id, department, goal, facts, opening_line]
+      properties:
+        report_id: { type: integer, example: 1042 }
+        department: { $ref: "#/components/schemas/DepartmentCode" }
+        language: { $ref: "#/components/schemas/Language" }
+        goal: { type: string, example: "Find out the status and an expected fix date. Be polite and brief." }
+        facts:
+          type: array
+          items: { type: string }
+          example:
+            - "Report 1042: broken public bin at Praterstraße 12, 1020 Wien"
+            - "Filed on 12 December, 7 days ago"
+            - "Reported by 5 residents"
+            - "One written reminder sent, no reply"
+        opening_line: { type: string, example: "Good afternoon, I'm calling from Kaputt about report 1042, a broken bin at Praterstraße 12." }
+
+  examples:
+    ReportDetailRouted:
+      value: *report_routed

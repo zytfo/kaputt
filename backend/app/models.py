@@ -1,0 +1,197 @@
+"""Pydantic models mirroring the schemas in api/openapi.yaml (same names, same fields)."""
+
+from datetime import date, datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+Status = Literal["new", "routed", "in_progress", "resolved", "verified", "rejected"]
+Category = Literal["waste", "road", "lighting", "park", "other"]
+DepartmentCode = Literal["MA48", "MA28", "MA33", "MA42", "OPERATOR"]
+Severity = Literal["low", "medium", "high", "urgent"]
+Source = Literal["app", "voice"]
+Actor = Literal["agent", "citizen", "department", "operator"]
+Language = Literal["de", "en"]
+EventType = Literal[
+    "created", "classified", "routed", "duplicate_merged", "submitted", "status_changed",
+    "reminder_sent", "call_started", "call_finished", "verify_requested", "verified",
+    "verify_failed", "rejected", "chain_anchored", "reward_paid", "error",
+]
+
+
+class ChainRef(BaseModel):
+    tx_hash: str
+    explorer_url: str
+
+
+class ReportEvent(BaseModel):
+    id: int
+    report_id: int | None
+    type: EventType
+    actor: Actor
+    message: str
+    payload: dict[str, Any] | None = None
+    created_at: datetime
+
+
+class Call(BaseModel):
+    id: int
+    report_id: int
+    direction: Literal["inbound", "outbound"]
+    summary: str | None = None
+    outcome: str | None = None
+    promised_date: date | None = None
+    transcript: str | None = None
+    created_at: datetime
+
+
+class ReportSummary(BaseModel):
+    id: int
+    status: Status
+    category: Category | None = None
+    department: DepartmentCode | None = None
+    severity: Severity | None = None
+    title: str | None = None
+    description_ai: str | None = None
+    address: str | None = None
+    lat: float
+    lng: float
+    photo_before_url: str | None = None
+    reporter_count: int
+    priority: int
+    source: Source
+    created_at: datetime
+    updated_at: datetime
+    due_at: datetime | None = None
+    chain: ChainRef | None = None
+
+
+class ReportDetail(ReportSummary):
+    description_raw: str | None = None
+    letter_de: str | None = None
+    photo_after_url: str | None = None
+    rejection_reason: str | None = None
+    events: list[ReportEvent] = []
+    calls: list[Call] = []
+
+
+class Emergency(BaseModel):
+    message: str
+    phone: str
+
+
+class SubmitResult(BaseModel):
+    outcome: Literal["created", "merged", "not_an_issue"]
+    message: str
+    report: ReportDetail | None = None
+    emergency: Emergency | None = None
+
+
+class Reward(BaseModel):
+    amount: int
+    token: str
+    tx_hash: str | None = None
+    explorer_url: str | None = None
+
+
+class VerifyResult(BaseModel):
+    fixed: bool
+    reason: str
+    report: ReportDetail
+    reward: Reward | None = None
+
+
+class MapPoint(BaseModel):
+    id: int
+    lat: float
+    lng: float
+    status: Status
+    category: Category | None = None
+    title: str | None = None
+    reporter_count: int
+
+
+class Department(BaseModel):
+    code: DepartmentCode
+    name: str
+    phone: str | None = None
+    open_count: int
+
+
+class StatsTotals(BaseModel):
+    reports: int
+    open: int
+    verified: int
+    duplicates_merged: int
+    calls_made: int
+    reminders_sent: int
+
+
+class DepartmentStats(BaseModel):
+    department: DepartmentCode
+    open: int
+    resolved: int
+    avg_days_to_resolve: float | None = None
+
+
+class Stats(BaseModel):
+    totals: StatsTotals
+    departments: list[DepartmentStats]
+
+
+class Clock(BaseModel):
+    now: datetime
+    offset_days: int
+
+
+class ProviderSlot(BaseModel):
+    active: str
+    model: str | None = None
+    available: list[str]
+
+
+class Providers(BaseModel):
+    llm_vision: ProviderSlot
+    llm_text: ProviderSlot
+    voice: ProviderSlot
+    chain: ProviderSlot
+
+
+# ── request bodies ──────────────────────────────────────────────────────────
+class AdvanceClockIn(BaseModel):
+    days: int = Field(ge=1, le=60)
+
+
+class SetStatusIn(BaseModel):
+    status: Literal["in_progress", "resolved", "rejected"]
+    reason: str | None = None
+
+
+class RouteIn(BaseModel):
+    department: DepartmentCode
+
+
+class UpdateDepartmentIn(BaseModel):
+    phone: str | None = None
+
+
+class SetProvidersIn(BaseModel):
+    llm_vision: str | None = None
+    llm_text: str | None = None
+    voice: str | None = None
+    chain: str | None = None
+
+
+# ── LLM structured outputs (internal, not in the contract) ──────────────────
+class Classification(BaseModel):
+    is_valid_issue: bool = Field(description="False if the photo/text does not show a public city problem")
+    category: Category
+    severity: Severity
+    title: str = Field(description="2-5 word title, e.g. 'Broken bin'")
+    description_ai: str = Field(description="One sentence describing the problem")
+    is_dangerous: bool = Field(description="True if someone could get hurt (open manhole, downed cable)")
+
+
+class VerifyJudgement(BaseModel):
+    fixed: bool
+    reason: str = Field(description="One sentence explaining the judgement")

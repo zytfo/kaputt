@@ -1,0 +1,43 @@
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+ROOT_DIR = BACKEND_DIR.parent
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=(ROOT_DIR / ".env", BACKEND_DIR / ".env"), extra="ignore"
+    )
+
+    database_url: str = "postgresql://kaputt:kaputt@localhost:5432/kaputt"
+    public_base_url: str = "http://localhost:8000"
+
+    admin_token: str = ""  # required; admin API is locked until set (8+ chars)
+    demo_mode: bool = False
+
+    llm_vision: str = "anthropic"
+    llm_text: str = "anthropic"
+    llm_fallback: str = "anthropic,grok"  # add ",fake" only for offline demos
+    voice: str = "fake"
+    chain: str = "fake"
+    geocoder: str = "nominatim"  # nominatim | fake
+    run_scheduler: bool = True
+
+    anthropic_api_key: str = ""
+    anthropic_vision_model: str = "claude-opus-5-5"
+    anthropic_text_model: str = "claude-opus-5-5"
+    xai_api_key: str = ""
+    xai_vision_model: str = ""
+    xai_text_model: str = ""
+    openai_api_key: str = ""
+    openai_model: str = ""
+
+    voice_tool_secret: str = ""  # required for voice tools (phase 2)
+
+    uploads_dir: Path = BACKEND_DIR / "uploads"
+    max_photo_bytes: int = 10 * 1024 * 1024
+
+
+settings = Settings()
