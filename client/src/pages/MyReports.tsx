@@ -1,6 +1,6 @@
 import { demoMode, fieldPath } from '../api/field'
 import { listDemo, demoReport } from '../api/demo'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useParams, useLocation, useNavigate } from 'react-router-dom'
 import { api, type ReportSummary, type ReportDetail } from '../api/client'
 import { getCitizenId } from '../citizen'
@@ -38,8 +38,6 @@ export default function MyReports() {
     'album',
   )
   const [info, show] = useState(false)
-  const [dismissed, dismiss] = useState('')
-  const notice = dismissed === loc.key ? null : loc.state
   const size = usePageSize()
   const index = list?.findIndex((r) => r.id === Number(id)) ?? -1
   const { value: detail, error: detailError } = useRefresh(
@@ -49,10 +47,24 @@ export default function MyReports() {
   )
   const r = detail?.id === Number(id) ? detail : list?.[index]
   const [page, set] = useState(loc.state?.page || 0)
-  useEffect(() => {
-    const t = setTimeout(() => dismiss(loc.key), 3200)
-    return () => clearTimeout(t)
-  }, [loc.key])
+  // Keep the receipt on the destination report through loading and polling.
+  // Clear the history entry on dismissal so Back cannot resurrect it.
+  const notice = loc.state
+  const receipt = notice?.emergency ? (
+    <div className="toast alert" role="alert">
+      {notice.emergency.message} <a href={'tel:' + notice.emergency.phone}>{notice.emergency.phone}</a>
+      <p>{notice.message}</p>
+    </div>
+  ) : notice?.message ? (
+    <div className="toast receipt">
+      <span role="status">{notice.message}</span>
+      <Tool
+        icon="x"
+        label="Dismiss message"
+        action={() => go(loc.pathname + loc.search, { replace: true, state: null })}
+      />
+    </div>
+  ) : null
   const camera = () => go(fieldPath('/'))
   const album = () =>
     go(fieldPath('/reports'), { state: { page: Math.max(0, Math.floor(index / size)) } })
@@ -60,6 +72,7 @@ export default function MyReports() {
   if (!list || list.length === 0 || (id && !r))
     return (
       <Deck moves={{ up: ['Camera', camera] }}>
+        {id && receipt}
         <div className="middle">
           <Icon id="grid" />
           <h2>{error || (!list ? 'Loading…' : id ? 'Report unavailable' : 'No reports yet')}</h2>
@@ -181,19 +194,12 @@ export default function MyReports() {
           <Tool style="center" icon="grid" label="My reports" action={album} />
           {next && <Tool icon="right" label="Next report" action={() => open(next)} />}
         </footer>
-        {loc.state?.emergency ? (
-          <div className="toast alert">
-            {loc.state.emergency.message}{' '}
-            <a href={'tel:' + loc.state.emergency.phone}>{loc.state.emergency.phone}</a>
-            <p>{loc.state.message}</p>
-          </div>
-        ) : (
-          (notice?.message || detailError || error) && (
+        {receipt ||
+          ((detailError || error) && (
             <div className="toast" role="status">
-              {detailError || error || notice?.message}
+              {detailError || error}
             </div>
-          )
-        )}
+          ))}
       </Deck>
       {info && (
         <Sheet close={() => show(false)}>

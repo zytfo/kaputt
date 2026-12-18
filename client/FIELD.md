@@ -8,7 +8,7 @@ This is the product direction. The complete handoff works in the **device demo**
 
 | Entry | Available now |
 |---|---|
-| `/` | Live camera, saved photo, GPS or manual pin, optional note and submission. The server classifies on send. |
+| `/` | Live camera or saved photo, automatic preview when available, GPS or manual pin, optional edit and explicit submission. |
 | `/reports` and `/reports/:id` | Personal album, fullscreen report, current status and event history. |
 | `/reports/:id/confirm` | Live citizen after-photo upload and AI verification for a resolved report. Completed photo pairs can be compared. |
 | `/worker` | Read-only browsing of public reports, status filters, directions and comparisons when both photos exist. |
@@ -40,7 +40,7 @@ Use staged data. IndexedDB persists on this device only. A fresh browser profile
 
 Keep photography edge to edge, captions readable and status icons monochrome. Use tight square-corner album tiles with time and place, six per phone page or eight on wider screens. Show a category symbol when the public report lacks a photo. Never substitute an unrelated sample.
 
-Keep text anchored as the opaque draft photo moves. Preview the action during the gesture. Commit once on release. A completed send should feel final. Open the returned report, including an existing report when the server merges duplicates. Preserve a failed draft for retry and surface emergency guidance immediately.
+Keep text anchored as the opaque draft photo moves. Preview the action during the gesture. Commit once on release. A completed send should feel final. Open the returned report, including an existing report when the server merges duplicates. Preserve a failed draft for retry and surface emergency guidance immediately. Show the receipt verbatim through loading and polling until dismissed or the user moves on.
 
 ## Proposed shared lifecycle
 
@@ -67,13 +67,20 @@ Longer term, let people browse their completed improvements and credit both the 
 
 The live worker reads `GET /api/map/reports`, requests public details for visible reports and listens to `GET /api/events/stream`. Visibility changes and a 30-second fallback refresh keep the list current if streaming is interrupted. Public reports are not automatically jobs available to volunteers. Do not use the admin status operation or citizen `/verify` to simulate a worker claim or proof.
 
-## Proposed API additions
+## Photo recognition and location
 
-These are suggested interfaces. Keep `VITE_FIELD_PREVIEW` unset until preview is supported. Preserve all existing citizen operations. Keep draft types isolated in `src/api/field.ts` and regenerate client types from the agreed contract.
+The reporter checks `GET /api/health` on entry. With `report_preview: true`, the camera discloses the upload and each selected or captured photo immediately starts a cancellable preview. GPS runs independently. No GPS coordinates are included in preview. The current device position might differ from where a saved photo was taken. Tap the location to correct it, retry location access, or set a pin. Use HTTPS on phones.
 
-| Operation | Suggested behavior |
+**Artur** can start with the [FastAPI draft and integration instructions](handoff/preview.py). Add the optional health flag and `POST /api/reports/preview` together. The multipart request contains `photo`, `citizen_id` and optional `text`. Return `{"dangerous":false,"choices":[{"title":"Broken bench","department":"MA42"}]}` with zero to three ranked suggestions. Keep this operation free of report writes and notifications. Only an explicit send uses existing intake with the chosen or edited title as `text`. Leave `VITE_FIELD_PREVIEW` unset for discovery. Use true or false only to force behavior in controlled builds. Regenerate types once the shared spec is updated.
+
+Without preview support, the app checks images locally against the 27 pairs in the Kaputt test archive. `field/testPhotos.json` contains 16×16 grayscale signatures and staged suggestions. Only a near match to a before photo qualifies. This is sample matching, not general image classification. For other photos, users can add a note and the backend classifies at submission. The device demo never sends previews.
+
+## Worker integration
+
+The shared API now includes the operations below. The mobile worker remains read-only against live data until the client is integrated and tested. Keep the existing citizen verification flow for cases without worker proof.
+
+| Operation | Intended behavior |
 |---|---|
-| `POST /api/reports/preview` | Analyze a photo and optional text before filing. Return danger guidance and ordered choices with title, department and expiring selection. Bind each choice to the citizen and photo. Accept optional selection and edited title on submission. No report, merge or letter until send. Disclose the preview upload. |
 | `GET /api/worker/reports` | Return only available or assigned work for the authorized worker. Exclude reporter identity and contact details. Support department filtering and include current proof and review state. |
 | `POST /api/worker/reports/{id}/claim` | Claim a routed job atomically. Return the updated job or 409 if another worker took it. |
 | `POST /api/worker/reports/{id}/proof` | Accept a multipart photo and attempt UUID from the assignee. Save a distinct proof, set `photo_after_url` and `proof_id`, move to `resolved` and notify the reporter. Make retries safe. |
@@ -88,8 +95,9 @@ npm install --no-save --package-lock=false playwright
 npx playwright install chromium
 KAPUTT_URL=http://localhost:5173 node tests/field.cjs
 KAPUTT_URL=http://localhost:5173 node tests/browse.cjs
+KAPUTT_URL=http://localhost:5173 node tests/preview.cjs
 ```
 
-The first test uses a fresh browser context and fails on unexpected API calls. The second requires a backend with reports and permits only public reads. Set `CHANNEL=chrome` for installed Chrome and `SHOTS` for an optional screenshot directory.
+The first test uses a fresh browser context and fails on unexpected API calls. The second requires a backend with reports and permits only public reads. The third intercepts API calls and tests preview, location recovery, manual pins and explicit submission. Set `CHANNEL=chrome` for installed Chrome and `SHOTS` for an optional screenshot directory.
 
 Before enabling cross-device work, test simultaneous claims, upload retries, stale decisions, return and resubmission, and final confirmation on two independent devices. Keep live worker browsing read-only until those operations and worker authorization are agreed and tested.

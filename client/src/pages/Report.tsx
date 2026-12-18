@@ -7,8 +7,9 @@ import { Deck, Icon, Photo, Sheet, Tool } from '../../field/UI'
 import { team, usePhoto } from '../../field/helpers'
 import { MapContainer, TileLayer, CircleMarker, useMapEvents } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
-type Point = { lat: number; lng: number }
-import { demoMode, fieldPath, sampleTeams, previewEnabled, type Preview } from '../api/field'
+import { useLocationFix, type Point } from './useLocationFix'
+import { demoMode, fieldPath, type Preview } from '../api/field'
+import { supportsPreview, samplePreview, previewPhoto, matchTestPhoto } from '../api/preview'
 import scenes from '../../field/samples.json'
 type Sample = (typeof scenes)[number]
 import { submitDemo, listDemo } from '../api/demo'
@@ -16,21 +17,32 @@ function Pin({ onPick }: { onPick: (p: Point) => void }) {
   useMapEvents({ click: (e) => onPick({ lat: e.latlng.lat, lng: e.latlng.lng }) })
   return null
 }
-function Location({
-  point,
-  pick,
-  close,
-}: {
-  point?: Point
-  pick: (p: Point) => void
-  close: () => void
-}) {
-  const [p, set] = useState(point)
+function Location({ fix, close }: { fix: ReturnType<typeof useLocationFix>; close: () => void }) {
+  const { point, problem, finding, locate, pick, accuracy } = fix
+  const [manual, setManual] = useState<Point>()
+  const p = manual || point
   return (
     <Sheet close={close}>
       <h2>Where is it?</h2>
-      <p>Tap the map to place the pin.</p>
+      <button
+        className="pill"
+        disabled={finding}
+        onClick={() => {
+          setManual(undefined)
+          locate()
+        }}
+      >
+        <Icon id="pin" />
+        {finding ? 'Finding location…' : 'Use my location'}
+      </button>
+      <p role="status">
+        {problem ||
+          (accuracy > 100 && !manual
+            ? 'Approximate location. Check the pin.'
+            : 'Tap the map to place the pin.')}
+      </p>
       <MapContainer
+        key={point?.lat + ',' + point?.lng}
         center={point || [48.208, 16.372]}
         zoom={point ? 16 : 13}
         style={{ height: '34dvh' }}
@@ -39,7 +51,12 @@ function Location({
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
           attribution="© OpenStreetMap contributors"
         />
-        <Pin onPick={set} />
+        <Pin
+          onPick={(point) => {
+            fix.stopFinding()
+            setManual(point)
+          }}
+        />
         {p && (
           <CircleMarker
             center={p}
@@ -53,6 +70,7 @@ function Location({
           e.preventDefault()
           const f = new FormData(e.currentTarget)
           pick({ lat: Number(f.get('lat')), lng: Number(f.get('lng')) })
+          close()
         }}
       >
         <div className="coords" key={p?.lat + ',' + p?.lng}>
@@ -61,7 +79,8 @@ function Location({
               key={k}
               name={k}
               placeholder={k === 'lat' ? 'Latitude' : 'Longitude'}
-              aria-label={k}
+              aria-label={k === 'lat' ? 'Latitude' : 'Longitude'}
+              onChange={fix.stopFinding}
               required
               type="number"
               step="any"
@@ -82,15 +101,19 @@ export default function Report() {
   const [index, setIndex] = useState(Number(localStorage.getItem('kaputt.scene') || 0))
   const [photo, setPhoto] = useState<Blob>()
   const [scene, setScene] = useState<Sample>()
-  const [point, setPoint] = useState<Point>()
+  const fix = useLocationFix()
+  const { point, accuracy, finding, problem } = fix
+  const [remote, setRemote] = useState<boolean>()
+  const capability = useRef<Promise<boolean> | undefined>(undefined)
+  const analysis = useRef<AbortController | undefined>(undefined)
+  const [notice, setNotice] = useState('')
+  const [retry, setRetry] = useState(false)
   const [preview, setPreview] = useState<Preview>()
   const [choice, choose] = useState(0)
   const [title, edit] = useState('')
   const [busy, wait] = useState('')
   const [error, warn] = useState('')
   const [modal, open] = useState('')
-  const [accuracy, setAccuracy] = useState(0)
-  const request = useRef(0)
   const src = usePhoto(photo)
   const available = samples[index % samples.length]
   const candidate = preview?.choices[choice]
@@ -102,36 +125,33 @@ export default function Report() {
         .catch((e) => warn(String(e)))
       return
     }
-    if (!previewEnabled) return
-    api<Sample[]>('/api/samples')
-      .then(setSamples)
-      .catch(() => {})
+    let active = true
+    capability.current ??= supportsPreview()
+    capability.current.then((enabled) => {
+      if (active) setRemote(enabled)
+    })
+    return () => {
+      active = false
+    }
   }, [])
+  function cancelPreview() {
+    analysis.current?.abort()
+    analysis.current = undefined
+  }
+  useEffect(() => cancelPreview, [])
   function next() {
     const i = (index + 1) % samples.length
     setIndex(i)
     localStorage.setItem('kaputt.scene', String(i))
   }
-  function locate() {
-    const id = ++request.current
-    navigator.geolocation?.getCurrentPosition(
-      ({ coords }) => {
-        if (request.current === id) {
-          setPoint({ lat: coords.latitude, lng: coords.longitude })
-          setAccuracy(coords.accuracy)
-        }
-      },
-      () => {},
-      { enableHighAccuracy: true, timeout: 9000 },
-    )
-  }
   function reset() {
-    request.current++
+    cancelPreview()
+    fix.pick()
     setPhoto(undefined)
-    setPoint(undefined)
     setScene(undefined)
     setPreview(undefined)
-    setAccuracy(0)
+    setNotice('')
+    setRetry(false)
     warn('')
     edit('')
     choose(0)
@@ -143,32 +163,49 @@ export default function Report() {
     return f
   }
   async function analyze(file: Blob, s?: Sample, hint = '') {
-    if (demoMode || !previewEnabled) {
-      const department = s ? sampleTeams[s.category as keyof typeof sampleTeams] : undefined
-      setPreview({
-        dangerous: false,
-        choices: (s?.candidates || ['']).map((title) => ({ title, department })),
-      })
-      choose(0)
-      edit(hint || s?.candidates[0] || '')
-      return
-    }
-    wait('Looking at the photo')
+    cancelPreview()
+    const controller = new AbortController()
+    analysis.current = controller
+    setNotice('')
+    setRetry(false)
+    setPreview(undefined)
     warn('')
-    const f = body(file)
-    if (s) f.set('sample', String(s.photo))
-    if (hint) f.set('text', hint)
-    try {
-      const p = await api<Preview>('/api/reports/preview', { method: 'POST', body: f })
-      setPreview(p)
-      choose(0)
-      edit(hint || p.choices[0]?.title || '')
-      if (!p.choices.length) warn('No public issue detected. Try a different angle.')
-    } catch (e) {
-      warn(String(e))
-    } finally {
-      wait('')
+    choose(0)
+    let result: Preview | undefined
+    let failed = false
+    if (s) result = samplePreview(s)
+    else if (!demoMode && (await capability.current)) {
+      if (controller.signal.aborted) return
+      const timer = setTimeout(() => controller.abort(), 15000)
+      try {
+        result = await previewPhoto(file, controller.signal, hint)
+      } catch {
+        failed = true
+      } finally {
+        clearTimeout(timer)
+      }
     }
+    function stale() {
+      return analysis.current !== controller
+    }
+    if (stale()) return
+    if (!result) result = await matchTestPhoto(file).catch(() => undefined)
+    if (stale()) return
+    if (!result?.choices.length) {
+      setRetry(failed)
+      setNotice(
+        result
+          ? 'No issue detected. Describe it or retake.'
+          : failed
+            ? 'Preview unavailable'
+            : demoMode
+              ? 'No matching demo photo'
+              : 'Photo will be checked when you send',
+      )
+      result = { dangerous: result?.dangerous ?? false, choices: [{ title: '' }] }
+    }
+    setPreview(result)
+    edit(hint || result.choices[0].title)
   }
   async function send() {
     if (!point || accuracy > 100) {
@@ -181,7 +218,7 @@ export default function Report() {
     const f = body(photo)
     f.set('lat', String(point.lat))
     f.set('lng', String(point.lng))
-    if (candidate.selection) {
+    if (candidate.selection && candidate.title === title) {
       f.set('selection', candidate.selection)
       f.set('title', title)
     }
@@ -194,7 +231,6 @@ export default function Report() {
         warn(result.message)
         return
       }
-      if (scene && !demoMode) next()
       go(fieldPath('/reports/' + result.report.id), {
         replace: true,
         state: { message: result.message, emergency: result.emergency },
@@ -219,11 +255,9 @@ export default function Report() {
               ? available
                 ? 'Device demo · Swipe left for another photo'
                 : 'Device demo · Photos stay in this browser'
-              : available
-                ? undefined
-                : previewEnabled
-                  ? 'Photos are uploaded for suggestions'
-                  : 'Kaputt classifies the photo when you send'
+              : remote === false
+                ? 'Test photos recognized on device'
+                : 'Photos are uploaded for suggestions'
           }
           cycle={next}
           exit={gallery}
@@ -232,12 +266,12 @@ export default function Report() {
               Kaputt
             </button>
           }
+          onCaptureStart={fix.locate}
           shot={(file, demo) => {
             const s = demo ? available : undefined
             setPhoto(file)
             setScene(s)
-            if (s) setPoint(s)
-            else locate()
+            if (s) fix.pick(s)
             void analyze(file, s)
           }}
         />
@@ -247,7 +281,7 @@ export default function Report() {
             <p>
               {demoMode
                 ? 'Device demo · Photos and jobs stay in this browser.'
-                : previewEnabled
+                : remote !== false
                   ? 'Photos are uploaded for suggestions.'
                   : 'Kaputt classifies your photo when you send it.'}{' '}
               Reports go to simulated departments.
@@ -273,7 +307,11 @@ export default function Report() {
       ? accuracy > 100
         ? 'Check location'
         : point.lat.toFixed(4) + ', ' + point.lng.toFixed(4)
-      : 'Set location')
+      : finding
+        ? 'Finding location…'
+        : problem
+          ? 'Set location · Retry GPS'
+          : 'Set location')
   return (
     <>
       <Deck
@@ -328,24 +366,32 @@ export default function Report() {
               <Tool icon="send" label="Send report" action={send} />
             </div>
             <div className="caption">
+              {notice && (
+                <p role="status">
+                  {notice}
+                  {retry && (
+                    <button className="pill" onClick={() => analyze(photo, scene, title)}>
+                      Retry
+                    </button>
+                  )}
+                </p>
+              )}
               <h1>
                 <button onClick={() => open('title')}>{title || 'Add a note'}</button>
               </h1>
               <button className="meta" disabled={!!scene} onClick={() => open('location')}>
                 {!scene && <Icon id="pin" />}
                 {location}
-                {candidate.department ? ' · ' + team(candidate.department) : ''}
+                {candidate.department && title === candidate.title
+                  ? ' · ' + team(candidate.department)
+                  : ''}
               </button>
             </div>
           </>
         ) : (
-          !busy && (
-            <div className="caption">
-              <button className="primary" onClick={() => (preview ? reset() : analyze(photo, scene))}>
-                {preview ? 'Retake' : 'Try again'}
-              </button>
-            </div>
-          )
+          <div className="caption" role="status">
+            <h1>Checking photo…</h1>
+          </div>
         )}
         <footer>
           <Tool style="center" icon="grid" label="My reports" action={gallery} />
@@ -361,7 +407,10 @@ export default function Report() {
               if (!t) return
               edit(t)
               open('')
-              if (!demoMode && previewEnabled && !scene && t !== title) void analyze(photo, undefined, t)
+              if (t !== title) {
+                setNotice('')
+                setRetry(false)
+              }
             }}
           >
             <input
@@ -376,18 +425,7 @@ export default function Report() {
           </form>
         </Sheet>
       )}
-      {modal === 'location' && (
-        <Location
-          point={point}
-          pick={(p) => {
-            request.current++
-            setPoint(p)
-            setAccuracy(0)
-            open('')
-          }}
-          close={() => open('')}
-        />
-      )}
+      {modal === 'location' && <Location fix={fix} close={() => open('')} />}
     </>
   )
 }

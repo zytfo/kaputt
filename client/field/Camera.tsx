@@ -4,6 +4,7 @@ import { Deck, Icon, Photo, Tool } from './UI'
 import { jpeg, fromFile, samplePhoto } from './photos'
 export function Camera({
   shot,
+  onCaptureStart,
   top,
   exit,
   sample,
@@ -13,6 +14,7 @@ export function Camera({
   cycle,
 }: {
   shot: (data: Blob, demo: boolean) => void
+  onCaptureStart?: () => void
   top?: ReactNode
   exit: () => void
   sample?: number
@@ -81,6 +83,7 @@ export function Camera({
       return
     }
     if (!file && demo && !scene) return
+    if (file || !demo) onCaptureStart?.()
     setBusy('Preparing photo')
     try {
       shot(file ? await fromFile(file) : demo ? scene! : await jpeg(video.current!), !file && demo)

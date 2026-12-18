@@ -11,7 +11,6 @@ export type Review = {
   decision: 'confirm' | 'reopen'
   note?: string
 }
-export const previewEnabled = import.meta.env.VITE_FIELD_PREVIEW === 'true'
 
 export type FieldReport = Schemas['ReportDetail'] & {
   proof_id?: string | null

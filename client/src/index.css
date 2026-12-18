@@ -105,3 +105,20 @@ summary {
   max-width: 90px;
   transform: translateY(-4%);
 }
+.toast.receipt {
+  display: flex;
+  align-items: center;
+  padding: 2px 3px 2px 18px;
+  border-radius: 26px;
+  text-align: left;
+  font-size: 15px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.receipt .tool {
+  flex-shrink: 0;
+}
+.receipt svg {
+  width: 18px;
+  height: 18px;
+}

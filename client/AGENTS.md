@@ -6,7 +6,7 @@ Own both mobile experiences in `client/` — reporter and worker. The separate g
 
 1. Read the [repo instructions](../AGENTS.md), [shared spec](../SPEC.md) (especially §§2, 8, 10–12) and [API contract](../api/openapi.yaml) (citizen and shared operations).
 2. Read [FIELD.md](FIELD.md) for the intended interaction design, routes, demo and integration boundaries.
-3. The shared spec describes the existing citizen verification flow. The worker-proof flow is a proposed extension demonstrated locally. Follow OpenAPI for live calls. Never treat a proposed endpoint in FIELD.md as deployed.
+3. The shared spec describes the existing citizen verification flow. Worker endpoints now exist, but the client demonstrates worker writes locally until live integration is tested. Follow OpenAPI for live calls. Never treat a proposed endpoint in FIELD.md as deployed.
 
 ## Preserve the interaction design
 
@@ -26,7 +26,8 @@ Own both mobile experiences in `client/` — reporter and worker. The separate g
 
 Keep the distinction visible in both mobile experiences. Show `resolved` as awaiting verification and reserve **Done** for `verified`. A returned repair stays on the same report in `in_progress`. Only a department can decline a report with a reason.
 
-- `/`, `/reports`, `/reports/:id` and `/reports/:id/confirm` are the live reporter routes. Use `getCitizenId()` from `src/citizen.ts` as `citizen_id`. Show `SubmitResult.message` verbatim and prioritize `emergency`. Open the returned ID on both creation and merge.
+- `/`, `/reports`, `/reports/:id` and `/reports/:id/confirm` are the live reporter routes. Use `getCitizenId()` from `src/citizen.ts` as `citizen_id`. Show `SubmitResult.message` verbatim until dismissed or navigation and prioritize `emergency`. Open the returned ID on both creation and merge.
+- Check the optional `report_preview` capability before sending a preview. See [the draft for Artur](handoff/preview.py). Never simulate preview with a real submission. Keep GPS separate and preserve the manual fallback.
 - Keep rear-camera capture via `<input type="file" accept="image/*" capture="environment">`, library selection, and a fallback for unavailable live video. Use `navigator.geolocation` with manual pin correction. Use HTTPS on phones.
 - `/worker` is read-only. Use the public map, detail and event stream. Never use an admin token, admin routes or citizen verification to perform worker actions. Public visibility alone does not authorize work.
 - Preserve `?demo=1` across demo navigation. Use `src/api/demo.ts` and IndexedDB for staged jobs. Keep demo records, claims, proof and review decisions off the live API. Keep the current live citizen photo verification flow intact.
