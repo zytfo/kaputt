@@ -8,7 +8,7 @@ from ..auth import require_admin
 from ..config import settings
 from ..errors import ApiError
 from ..events import write as write_event
-from ..models import (AdvanceClockIn, Department, DepartmentCode, DepartmentStats, ReportDetail,
+from ..models import (AdvanceClockIn, MergeIn, Department, DepartmentCode, DepartmentStats, ReportDetail,
                       ReportEvent, ReportSummary, RouteIn, SetProvidersIn, SetStatusIn, Stats,
                       StatsTotals, Status, UpdateDepartmentIn)
 
@@ -64,6 +64,14 @@ DEPARTMENTS_SQL = """select d.code, d.name, d.phone,
     (select count(*) from reports r where r.department = d.code
        and r.status not in ('verified', 'rejected', 'resolved')) as open_count
     from departments d"""
+
+
+@router.post("/reports/{report_id}/merge", response_model=ReportDetail)
+async def merge_report(report_id: int, body: MergeIn):
+    """The operator merges this report (the duplicate) into another open report."""
+    from ..agent import merge
+
+    return await merge.merge(report_id, body.into_report_id)
 
 
 @router.get("/departments", response_model=list[Department])

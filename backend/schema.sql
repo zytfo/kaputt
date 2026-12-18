@@ -109,3 +109,5 @@ create table if not exists proofs (
   created_at  timestamptz not null
 );
 create index if not exists proofs_report_idx on proofs (report_id, id);
+
+alter table reports add column if not exists merged_into_id bigint references reports(id);

@@ -86,6 +86,7 @@ class ReportDetail(ReportSummary):
     letter_de: str | None = None
     photo_after_url: str | None = None
     rejection_reason: str | None = None
+    merged_into: int | None = None  # set when an operator merged this report into another
     assignee: Literal["worker"] | None = None  # who holds the job; never the worker's id
     proofs: list[Proof] = []
     events: list[ReportEvent] = []
@@ -253,3 +254,7 @@ class PreviewChoice(BaseModel):
 class Preview(BaseModel):
     dangerous: bool
     choices: list[PreviewChoice]
+
+
+class MergeIn(BaseModel):
+    into_report_id: int

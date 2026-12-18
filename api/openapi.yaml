@@ -504,6 +504,47 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
+  /api/admin/reports/{report_id}/merge:
+    post:
+      tags: [admin]
+      operationId: mergeReport
+      security: [{ AdminToken: [] }]
+      summary: Merge this report (the duplicate) into another open report of the same issue
+      description: |
+        For duplicates the agent missed, e.g. the model gave them different categories or they
+        are more than 30 m apart. The kept report gets the duplicate's residents (each counted
+        once), `reporter_count` from them and priority raised by the number of new residents
+        (max 10); event `duplicate_merged` with `payload.merged_from`. The duplicate becomes
+        `rejected` with `merged_into` set and a `rejection_reason` pointing at the kept report;
+        the agent stops chasing it. Both must be open. A report a worker holds can be the kept
+        one, not the duplicate. Returns the kept report.
+      parameters:
+        - $ref: "#/components/parameters/ReportId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [into_report_id]
+              properties:
+                into_report_id: { type: integer, description: The report to keep }
+      responses:
+        "200":
+          description: Merged; the kept report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReportDetail" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/AdminUnauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: A report is closed, or a worker holds the duplicate
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example: { detail: "only open reports can be merged", code: not_mergeable }
+
   /api/admin/reports/{report_id}/route:
     post:
       tags: [admin]
@@ -1176,6 +1217,9 @@ components:
             letter_de: { type: [string, "null"], description: Formal letter sent to the department }
             photo_after_url: { type: [string, "null"] }
             rejection_reason: { type: [string, "null"] }
+            merged_into:
+              type: [integer, "null"]
+              description: Set when an operator merged this report into another; follow that one
             assignee:
               type: [string, "null"]
               enum: [worker, null]

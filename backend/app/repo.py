@@ -34,6 +34,7 @@ async def get_detail(conn: AsyncConnection, report_id: int) -> ReportDetail:
            if k in ReportDetail.model_fields and k not in ("events", "calls", "proofs", "assignee")},
         chain=_chain(row),
         assignee="worker" if row.get("assignee_worker_id") else None,
+        merged_into=row.get("merged_into_id"),
         proofs=await proofs_for(conn, report_id),
         events=[ReportEvent(**e) for e in events],
         calls=[Call(**c) for c in calls],

@@ -19,7 +19,7 @@ export interface paths {
          *     would go to; an empty list when nothing public is visible. Writes nothing: no report,
          *     event, subscriber, upload, geocoding or letter. Filing still goes through
          *     `POST /api/reports` with the original photo and the chosen or edited text.
-         *     Use only when `/api/health` has `report_preview: true`. At most 10 per citizen per minute.
+         *     Use only when `/api/health` has `report_preview: true`. At most 10 per citizen and 60 in total per minute (429 `too_many_previews`).
          */
         post: operations["previewReport"];
         delete?: never;
@@ -234,6 +234,32 @@ export interface paths {
          *     `reason` is required for `rejected`.
          */
         post: operations["adminSetStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/reports/{report_id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge this report (the duplicate) into another open report of the same issue
+         * @description For duplicates the agent missed, e.g. the model gave them different categories or they
+         *     are more than 30 m apart. The kept report gets the duplicate's residents (each counted
+         *     once), `reporter_count` from them and priority raised by the number of new residents
+         *     (max 10); event `duplicate_merged` with `payload.merged_from`. The duplicate becomes
+         *     `rejected` with `merged_into` set and a `rejection_reason` pointing at the kept report;
+         *     the agent stops chasing it. Both must be open. A report a worker holds can be the kept
+         *     one, not the duplicate. Returns the kept report.
+         */
+        post: operations["mergeReport"];
         delete?: never;
         options?: never;
         head?: never;
@@ -704,6 +730,8 @@ export interface components {
             letter_de?: string | null;
             photo_after_url?: string | null;
             rejection_reason?: string | null;
+            /** @description Set when an operator merged this report into another; follow that one */
+            merged_into?: number | null;
             /**
              * @description worker when a worker holds the job; the worker's id is never exposed
              * @enum {string|null}
@@ -1621,6 +1649,53 @@ export interface operations {
             401: components["responses"]["AdminUnauthorized"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    mergeReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: components["parameters"]["ReportId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The report to keep */
+                    into_report_id: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Merged; the kept report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportDetail"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["AdminUnauthorized"];
+            404: components["responses"]["NotFound"];
+            /** @description A report is closed, or a worker holds the duplicate */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "detail": "only open reports can be merged",
+                     *       "code": "not_mergeable"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     adminRoute: {
